@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Transparent text patterns</title>
+<style>
+  body { font: 14px/20px system-ui, sans-serif; color: #18181b; background: #ffffff; margin: 24px; }
+  /* Gradient-clipped heading: the visible ink is the gradient (#1e3a8a..#1d4ed8, >= 6:1 on white) */
+  h1 { font-size: 24px; line-height: 32px; margin: 0 0 16px; background: linear-gradient(90deg, #1e3a8a, #1d4ed8); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
+  /* Skeleton row that keeps real text for sizing and hides it: nothing readable is shown */
+  .skeleton { color: transparent; background: #e4e4e7; border-radius: 4px; display: inline-block; }
+</style></head>
+<body>
+<h1>Invoices</h1>
+<p><span class="skeleton">Loading customer name</span></p>
+</body></html>

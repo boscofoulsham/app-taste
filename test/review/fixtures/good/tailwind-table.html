@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Users - Tailwind UI-style table</title>
+<!-- Hand-compiled equivalent of the Tailwind UI "Simple" table (Tailwind v3 palette, hex values)
+     plus the "Simple card" pagination. Class names kept so the source pattern is recognisable. -->
+<style>
+  *, ::before, ::after { box-sizing: border-box; border: 0 solid #e5e7eb; }
+  html { line-height: 1.5; font-family: ui-sans-serif, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; line-height: inherit; background: #fff; }
+  h1, p { margin: 0; }
+  table { text-indent: 0; border-color: inherit; border-collapse: collapse; }
+  button { font-family: inherit; font-size: 100%; line-height: inherit; color: inherit; margin: 0; padding: 0; background: transparent; cursor: pointer; }
+  a { color: inherit; text-decoration: inherit; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+  .wrap { padding: 32px 16px; max-width: 1152px; margin: 0 auto; }
+  @media (min-width: 640px) { .wrap { padding-left: 24px; padding-right: 24px; } }
+  @media (min-width: 1024px) { .wrap { padding-left: 32px; padding-right: 32px; } }
+  .head { display: block; }
+  @media (min-width: 640px) { .head { display: flex; align-items: center; } .head-main { flex: 1 1 auto; } .head-act { margin-top: 0 !important; margin-left: 64px; flex: none; } }
+  .text-base { font-size: 16px; line-height: 24px; }
+  .text-sm { font-size: 14px; line-height: 20px; }
+  .font-semibold { font-weight: 600; }
+  .font-medium { font-weight: 500; }
+  .text-gray-900 { color: #111827; }
+  .text-gray-700 { color: #374151; }
+  .text-gray-500 { color: #6b7280; }
+  .mt-2 { margin-top: 8px; }
+  .mt-4 { margin-top: 16px; }
+  .mt-8 { margin-top: 32px; }
+  .btn { display: block; border-radius: 6px; background: #4f46e5; padding: 8px 12px; text-align: center; font-size: 14px; line-height: 20px; font-weight: 600; color: #fff; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); }
+  .btn:hover { background: #6366f1; }
+  .btn:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+  .flow-root { display: flow-root; }
+  .scroller { margin: -8px -16px; overflow-x: auto; }
+  @media (min-width: 640px) { .scroller { margin-left: -24px; margin-right: -24px; } }
+  @media (min-width: 1024px) { .scroller { margin-left: -32px; margin-right: -32px; } }
+  .inner { display: inline-block; min-width: 100%; padding: 8px 0; vertical-align: middle; }
+  @media (min-width: 640px) { .inner { padding-left: 24px; padding-right: 24px; } }
+  @media (min-width: 1024px) { .inner { padding-left: 32px; padding-right: 32px; } }
+  table.min-w-full { min-width: 100%; }
+  thead tr { border-bottom: 1px solid #d1d5db; }
+  tbody tr + tr { border-top: 1px solid #e5e7eb; }
+  th { padding: 14px 12px; text-align: left; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; }
+  th:first-child { padding-left: 16px; }
+  @media (min-width: 640px) { th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; } }
+  td { padding: 16px 12px; font-size: 14px; line-height: 20px; white-space: nowrap; color: #6b7280; }
+  td:first-child { padding-left: 16px; font-weight: 500; color: #111827; }
+  th:last-child { position: relative; }
+  td:last-child { position: relative; padding-right: 16px; text-align: right; font-weight: 500; }
+  td a { color: #4f46e5; }
+  td a:hover { color: #312e81; }
+  .pager { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #e5e7eb; background: #fff; padding: 12px 0; margin-top: 16px; }
+  .pager p { font-size: 14px; line-height: 20px; color: #374151; }
+  .pager .num { font-weight: 500; }
+  .pager .btns { display: flex; gap: 12px; }
+  .pbtn { position: relative; display: inline-flex; align-items: center; border-radius: 6px; background: #fff; padding: 8px 12px; font-size: 14px; line-height: 20px; font-weight: 600; color: #111827; box-shadow: inset 0 0 0 1px #d1d5db; }
+  .pbtn:hover { background: #f9fafb; }
+  .pbtn:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+  .hide-sm { display: none; }
+  @media (min-width: 640px) { .hide-sm { display: block; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="head-main">
+      <h1 class="text-base font-semibold text-gray-900">Users</h1>
+      <p class="mt-2 text-sm text-gray-700">A list of all the users in your account including their name, title, email and role.</p>
+    </div>
+    <div class="head-act mt-4">
+      <button type="button" class="btn">Add user</button>
+    </div>
+  </div>
+  <div class="mt-8 flow-root">
+    <div class="scroller">
+      <div class="inner">
+        <table class="min-w-full">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Title</th>
+              <th scope="col">Email</th>
+              <th scope="col">Role</th>
+              <th scope="col"><span class="sr-only">Edit</span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <nav class="pager" aria-label="Pagination">
+    <div class="hide-sm"><p>Showing <span class="num" id="from">1</span> to <span class="num" id="to">6</span> of <span class="num" id="total">97</span> results</p></div>
+    <div class="btns">
+      <a href="#" class="pbtn">Previous</a>
+      <a href="#" class="pbtn">Next</a>
+    </div>
+  </nav>
+</div>
+<script>
+  const people = [
+    ['Lindsay Walton', 'Front-end Developer', 'lindsay.walton@example.com', 'Member'],
+    ['Courtney Henry', 'Designer', 'courtney.henry@example.com', 'Admin'],
+    ['Tom Cook', 'Director of Product', 'tom.cook@example.com', 'Member'],
+    ['Whitney Francis', 'Copywriter', 'whitney.francis@example.com', 'Admin'],
+    ['Leonard Krasner', 'Senior Designer', 'leonard.krasner@example.com', 'Owner'],
+    ['Floyd Miles', 'Principal Designer', 'floyd.miles@example.com', 'Member'],
+  ];
+  const tb = document.getElementById('rows');
+  for (const [n, t, e, r] of people) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${n}</td><td>${t}</td><td>${e}</td><td>${r}</td><td><a href="#">Edit<span class="sr-only">, ${n}</span></a></td>`;
+    tb.appendChild(tr);
+  }
+</script>
+</body>
+</html>

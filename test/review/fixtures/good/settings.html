@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notification settings</title>
+<!-- Accessible settings page built from common public patterns:
+     - Headless UI / Tailwind UI Switch: <button role="switch" aria-checked> with focus ring
+     - Flowbite-style toggle: sr-only checkbox + "peer-focus:ring" on the sibling track
+     - Tailwind UI radio cards: sr-only radio inside a label, ring on the label via :has(:focus-visible)
+     - Two-column settings sections (heading + description left, controls right) -->
+<style>
+  *, ::before, ::after { box-sizing: border-box; }
+  html { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #18181b; background: #fff; }
+  body { margin: 0; font-size: 14px; line-height: 20px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid #e4e4e7; }
+  header.top a { color: #18181b; font-weight: 600; text-decoration: none; padding: 8px 0; display: inline-block; }
+  header.top a:focus-visible, nav.tabs a:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+  nav.tabs { border-bottom: 1px solid #e4e4e7; padding: 0 24px; }
+  nav.tabs ul { display: flex; gap: 24px; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+  nav.tabs a { display: block; padding: 12px 0; color: #52525b; text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav.tabs a[aria-current="page"] { color: #18181b; border-bottom-color: #1d4ed8; font-weight: 600; }
+  main { max-width: 960px; padding: 32px 24px; }
+  h1 { font-size: 24px; line-height: 32px; margin: 0 0 4px; font-weight: 600; }
+  .lead { margin: 0 0 32px; color: #52525b; }
+  section.set { display: grid; gap: 16px; padding: 24px 0; border-top: 1px solid #e4e4e7; }
+  @media (min-width: 768px) { section.set { grid-template-columns: 280px 1fr; gap: 32px; } }
+  section.set h2 { font-size: 16px; line-height: 24px; margin: 0 0 4px; font-weight: 600; }
+  section.set .desc { margin: 0; color: #52525b; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+  .row + .row { border-top: 1px solid #f4f4f5; }
+  .row .t { font-weight: 500; }
+  .row .s { color: #52525b; display: block; }
+  /* Headless UI Switch */
+  .switch { position: relative; display: inline-flex; flex-shrink: 0; width: 44px; height: 24px; border: 2px solid transparent; border-radius: 9999px; background: #e4e4e7; cursor: pointer; padding: 0; }
+  .switch[aria-checked="true"] { background: #1d4ed8; }
+  .switch:focus { outline: none; }
+  .switch:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d4ed8; }
+  .switch .knob { pointer-events: none; display: inline-block; width: 20px; height: 20px; border-radius: 9999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transform: translateX(0); }
+  .switch[aria-checked="true"] .knob { transform: translateX(20px); }
+  /* Flowbite-style toggle: the input is sr-only; the visible track is a sibling */
+  label.toggle { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; min-height: 24px; }
+  label.toggle input { outline: none; }
+  label.toggle .track { position: relative; width: 44px; height: 24px; border-radius: 9999px; background: #e4e4e7; }
+  label.toggle .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 9999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+  label.toggle input:checked + .track { background: #1d4ed8; }
+  label.toggle input:checked + .track::after { transform: translateX(20px); }
+  label.toggle input:focus-visible + .track { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d4ed8; }
+  /* Radio cards */
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { font-weight: 500; margin-bottom: 8px; padding: 0; }
+  .cards { display: grid; gap: 12px; }
+  @media (min-width: 640px) { .cards { grid-template-columns: repeat(3, 1fr); } }
+  .card { position: relative; display: block; padding: 16px; border: 1px solid #d4d4d8; border-radius: 8px; cursor: pointer; }
+  .card:has(input:checked) { border-color: #1d4ed8; box-shadow: inset 0 0 0 1px #1d4ed8; }
+  .card:has(input:focus-visible) { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+  .card .ct { display: block; font-weight: 500; }
+  .card .cd { display: block; color: #52525b; margin-top: 4px; }
+  select { font: inherit; height: 36px; padding: 0 32px 0 12px; border: 1px solid #a1a1aa; border-radius: 6px; background: #fff; color: #18181b; min-width: 200px; }
+  select:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+  .field label { display: block; font-weight: 500; margin-bottom: 4px; }
+  .field .hint { color: #52525b; margin: 0 0 8px; }
+  .actions { display: flex; gap: 12px; margin-top: 16px; }
+  .btn { font: inherit; font-weight: 500; height: 36px; padding: 0 16px; border-radius: 6px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; cursor: pointer; }
+  .btn.secondary { background: #fff; color: #18181b; border-color: #a1a1aa; }
+  .btn:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+  .danger h2 { color: #b91c1c; }
+  .btn.danger { background: #fff; color: #b91c1c; border-color: #b91c1c; }
+  @media (max-width: 480px) { .btn, select { height: 44px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a href="#">Northwind Ops</a>
+  <a href="#">Priya Raman</a>
+</header>
+<nav class="tabs" aria-label="Settings">
+  <ul>
+    <li><a href="#">Profile</a></li>
+    <li><a href="#" aria-current="page">Notifications</a></li>
+    <li><a href="#">Security</a></li>
+    <li><a href="#">Billing</a></li>
+  </ul>
+</nav>
+<main>
+  <h1>Notifications</h1>
+  <p class="lead">Choose what we email you about. Changes save as soon as you make them.</p>
+
+  <section class="set" aria-labelledby="email-h">
+    <div>
+      <h2 id="email-h">Email</h2>
+      <p class="desc">Sent to priya.raman@northwind.example.</p>
+    </div>
+    <div>
+      <div class="row">
+        <span><span class="t" id="sw1-l">Comments</span><span class="s" id="sw1-d">When someone comments on an invoice you own.</span></span>
+        <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="sw1-l" aria-describedby="sw1-d"><span class="knob" aria-hidden="true"></span></button>
+      </div>
+      <div class="row">
+        <span><span class="t" id="sw2-l">Payment failures</span><span class="s" id="sw2-d">When a customer's card is declined.</span></span>
+        <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="sw2-l" aria-describedby="sw2-d"><span class="knob" aria-hidden="true"></span></button>
+      </div>
+      <div class="row">
+        <label class="toggle"><input type="checkbox" class="sr-only" checked><span class="track" aria-hidden="true"></span><span>Weekly summary</span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="set" aria-labelledby="digest-h">
+    <div>
+      <h2 id="digest-h">Digest</h2>
+      <p class="desc">One email with everything that happened.</p>
+    </div>
+    <div>
+      <fieldset>
+        <legend>How often</legend>
+        <div class="cards">
+          <label class="card"><input type="radio" name="freq" value="daily" class="sr-only"><span class="ct">Daily</span><span class="cd">Every morning at 8:00</span></label>
+          <label class="card"><input type="radio" name="freq" value="weekly" class="sr-only" checked><span class="ct">Weekly</span><span class="cd">Mondays at 8:00</span></label>
+          <label class="card"><input type="radio" name="freq" value="never" class="sr-only"><span class="ct">Never</span><span class="cd">Only urgent alerts</span></label>
+        </div>
+      </fieldset>
+      <div class="field" style="margin-top:24px">
+        <label for="tz">Time zone</label>
+        <p class="hint" id="tz-hint">Digest times use this zone.</p>
+        <select id="tz" aria-describedby="tz-hint"><option>Europe/London (GMT)</option><option>America/New_York (EST)</option></select>
+      </div>
+    </div>
+  </section>
+
+  <section class="set danger" aria-labelledby="stop-h">
+    <div>
+      <h2 id="stop-h">Stop all email</h2>
+      <p class="desc">Security alerts are always sent.</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn danger">Turn off all email</button>
+    </div>
+  </section>
+</main>
+<script>
+  for (const b of document.querySelectorAll('.switch')) b.addEventListener('click', () => b.setAttribute('aria-checked', String(b.getAttribute('aria-checked') !== 'true')));
+</script>
+</body>
+</html>

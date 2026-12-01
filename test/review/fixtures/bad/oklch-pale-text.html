@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoices - Tailwind v4 / shadcn colours (oklch)</title>
+<!-- Tailwind CSS v4 and shadcn/ui ship their palettes as oklch():
+     https://tailwindcss.com/docs/colors  (gray-400 = oklch(70.7% 0.022 261.325) ~ #99a1af)
+     Pale gray-400 secondary text on white is about 2.6:1 and fails WCAG 1.4.3. -->
+<style>
+  :root { --color-gray-400: oklch(70.7% 0.022 261.325); --color-gray-950: oklch(13% 0.028 261.692); --background: oklch(1 0 0); }
+  body { margin: 0; font: 14px/20px system-ui, sans-serif; background: var(--background); color: var(--color-gray-950); }
+  main { padding: 24px; max-width: 720px; }
+  h1 { font-size: 20px; line-height: 28px; margin: 0 0 8px; }
+  .muted { color: var(--color-gray-400); margin: 0 0 16px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 4px; background: color-mix(in oklab, oklch(62.3% 0.214 259.815) 10%, transparent); color: oklch(80.9% 0.105 251.813); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Invoices</h1>
+  <p class="muted">Last synced 4 minutes ago from Stripe. Totals include tax.</p>
+  <p><span class="chip">Paid on 12 Nov 2026</span></p>
+</main>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Invisible focus</title>
+<style>
+  body { font: 16px/24px system-ui, sans-serif; color: #18181b; background: #fff; margin: 24px; }
+  /* Looks like a focus style to a computed-style diff, but nothing is drawn: transparent outline. */
+  a, button { outline: none; }
+  a:focus, button:focus { outline: 2px solid transparent; }
+  button { font: inherit; height: 36px; padding: 0 16px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; border-radius: 6px; }
+  /* Custom checkbox whose label shows no focus change; the real input is opacity 0 */
+  .cb { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 24px; }
+  .cb input { position: absolute; opacity: 0; width: 24px; height: 24px; margin: 0; }
+  .cb .box { width: 20px; height: 20px; border: 2px solid #52525b; border-radius: 4px; }
+  .cb input:checked + .box { background: #1d4ed8; border-color: #1d4ed8; }
+</style></head>
+<body>
+<p><a href="#">Billing history</a></p>
+<p><button type="button">Download CSV</button></p>
+<p><label class="cb"><input type="checkbox"><span class="box" aria-hidden="true"></span>Email me receipts</label></p>
+</body></html>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview - Ledgerline</title>
+<!-- Dashboard built from public patterns: Primer-style sidebar nav with aria-current, a summary strip
+     of label/value pairs, a sortable data table (sort buttons in <th>, aria-sort), an activity feed,
+     icon buttons with aria-label, inline links in sentences, and pagination. -->
+<style>
+  *, ::before, ::after { box-sizing: border-box; }
+  html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; color: #1f2328; background: #fff; }
+  body { margin: 0; font-size: 14px; line-height: 20px; }
+  a { color: #0969da; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid #0969da; outline-offset: -2px; box-shadow: none; }
+  .layout { display: grid; grid-template-columns: 1fr; min-height: 100vh; }
+  @media (min-width: 1024px) { .layout { grid-template-columns: 240px 1fr; } }
+  aside { border-right: 1px solid #d1d9e0; padding: 16px 8px; display: none; }
+  @media (min-width: 1024px) { aside { display: block; } }
+  aside ul { list-style: none; margin: 0; padding: 0; }
+  aside a { display: block; padding: 6px 8px; border-radius: 6px; color: #1f2328; text-decoration: none; min-height: 32px; line-height: 20px; }
+  aside a[aria-current="page"] { background: #f6f8fa; font-weight: 600; box-shadow: inset 2px 0 0 #0969da; }
+  .topbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #d1d9e0; }
+  .topbar .grow { flex: 1; font-weight: 600; }
+  .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid #d1d9e0; border-radius: 6px; background: #f6f8fa; color: #1f2328; cursor: pointer; padding: 0; }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .layout > div { min-width: 0; }
+  main { padding: 24px 16px; min-width: 0; }
+  @media (min-width: 768px) { main { padding: 24px 32px; } }
+  h1 { font-size: 24px; line-height: 32px; margin: 0 0 4px; font-weight: 600; }
+  .sub { margin: 0 0 24px; color: #59636e; }
+  dl.summary { display: flex; flex-wrap: wrap; margin: 0 0 32px; border: 1px solid #d1d9e0; border-radius: 6px; }
+  dl.summary > div { flex: 1 1 160px; padding: 12px 16px; }
+  dl.summary > div + div { border-left: 1px solid #d1d9e0; }
+  dl.summary dt { color: #59636e; }
+  dl.summary dd { margin: 4px 0 0; font-size: 20px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  dl.summary .delta { display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #1a7f37; }
+  h2 { font-size: 16px; line-height: 24px; margin: 0 0 12px; font-weight: 600; }
+  .table-wrap { overflow-x: auto; border: 1px solid #d1d9e0; border-radius: 6px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; padding: 12px 16px; font-weight: 600; border-bottom: 1px solid #d1d9e0; }
+  th, td { padding: 8px 16px; text-align: left; border-bottom: 1px solid #d1d9e0; white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; color: #59636e; background: #f6f8fa; }
+  th button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+  th button:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
+  .num { text-align: right; }
+  .muted { color: #59636e; }
+  .status { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 32px; }
+  .pager .links { display: flex; gap: 8px; }
+  .pager a { display: inline-block; min-width: 32px; min-height: 32px; padding: 6px 12px; border: 1px solid #d1d9e0; border-radius: 6px; text-decoration: none; color: #1f2328; }
+  .pager a[aria-current="page"] { background: #0969da; border-color: #0969da; color: #fff; }
+  ol.feed { list-style: none; margin: 0; padding: 0; border-top: 1px solid #d1d9e0; }
+  ol.feed li { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid #d1d9e0; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: #ddf4ff; color: #0a3069; display: grid; place-items: center; font-weight: 600; flex: none; font-size: 12px; }
+  .feed p { margin: 0; }
+  .feed time { color: #59636e; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="#" aria-current="page">Overview</a></li>
+        <li><a href="#">Invoices</a></li>
+        <li><a href="#">Customers</a></li>
+        <li><a href="#">Payouts</a></li>
+        <li><a href="#">Reports</a></li>
+        <li><a href="#">Settings</a></li>
+      </ul>
+    </nav>
+  </aside>
+  <div>
+    <div class="topbar">
+      <span class="grow">Ledgerline</span>
+      <button class="icon-btn" type="button" aria-label="Search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <button class="icon-btn" type="button" aria-label="Notifications"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a4 4 0 0 1 4 4v3l2 3H2l2-3V5a4 4 0 0 1 4-4z" fill="currentColor"/></svg></button>
+      <button class="icon-btn" type="button" aria-label="Account menu" aria-haspopup="menu"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="6" r="3" fill="currentColor"/><path d="M2 15c1-3 3.5-4 6-4s5 1 6 4" fill="currentColor"/></svg></button>
+    </div>
+    <main>
+      <h1>Overview</h1>
+      <p class="sub">November 2026, compared with October. <a href="#">Change period</a></p>
+      <dl class="summary">
+        <div><dt>Gross volume</dt><dd>£48,210.40<span class="delta">+12.4% vs October</span></dd></div>
+        <div><dt>Net payouts</dt><dd>£44,902.15<span class="delta">+11.8% vs October</span></dd></div>
+        <div><dt>Failed payments</dt><dd>17<span class="delta">-3 vs October</span></dd></div>
+      </dl>
+      <h2 id="inv-h">Recent invoices</h2>
+      <div class="table-wrap" role="region" aria-labelledby="inv-h" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" aria-sort="descending"><button type="button">Invoice <span aria-hidden="true">↓</span></button></th>
+              <th scope="col">Customer</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="num">Amount</th>
+              <th scope="col">Due</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="#">INV-2026-0412</a></td><td>Oluwaseun Adebayo-Fairweather</td><td><span class="status"><span class="dot" style="background:#1a7f37" aria-hidden="true"></span>Paid</span></td><td class="num">£1,284.50</td><td><time datetime="2026-11-28" title="28 November 2026">28 Nov</time></td></tr>
+            <tr><td><a href="#">INV-2026-0411</a></td><td>Li Na</td><td><span class="status"><span class="dot" style="background:#9a6700" aria-hidden="true"></span>Due</span></td><td class="num">£92.00</td><td><time datetime="2026-12-04" title="4 December 2026">4 Dec</time></td></tr>
+            <tr><td><a href="#">INV-2026-0410</a></td><td>Harbour &amp; Finch Ltd</td><td><span class="status"><span class="dot" style="background:#cf222e" aria-hidden="true"></span>Failed</span></td><td class="num">£12,040.00</td><td><time datetime="2026-11-20" title="20 November 2026">20 Nov</time></td></tr>
+            <tr><td><a href="#">INV-2026-0409</a></td><td>Marta Kowalczyk</td><td><span class="status"><span class="dot" style="background:#1a7f37" aria-hidden="true"></span>Paid</span></td><td class="num">£640.00</td><td><span class="muted">—</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <nav class="pager" aria-label="Invoice pages">
+        <span class="muted">1-4 of 2,184</span>
+        <div class="links"><a href="#" aria-current="page">1</a><a href="#">2</a><a href="#">3</a><a href="#">Next</a></div>
+      </nav>
+      <h2>Activity</h2>
+      <ol class="feed">
+        <li><span class="avatar" aria-hidden="true">MK</span><p><a href="#">Marta Kowalczyk</a> paid <a href="#">INV-2026-0409</a> by card. <time datetime="2026-11-30T09:12" title="30 November 2026, 09:12">2 hours ago</time></p></li>
+        <li><span class="avatar" aria-hidden="true">LN</span><p><a href="#">Li Na</a> opened <a href="#">INV-2026-0411</a>. <time datetime="2026-11-29T16:40" title="29 November 2026, 16:40">Yesterday</time></p></li>
+        <li><span class="avatar" aria-hidden="true">HF</span><p>A payment from <a href="#">Harbour &amp; Finch Ltd</a> failed: card declined. <time datetime="2026-11-28T11:02" title="28 November 2026, 11:02">28 Nov</time></p></li>
+      </ol>
+    </main>
+  </div>
+</div>
+</body>
+</html>

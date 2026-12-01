@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title>
+<!-- Sign-in form after the common GitHub / Primer pattern: "Forgot password?" link in the label row,
+     native "Keep me signed in" checkbox, show-password icon button inside the field, inline links in sentences. -->
+<style>
+  *, ::before, ::after { box-sizing: border-box; }
+  html { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2328; background: #f6f8fa; }
+  body { margin: 0; font-size: 14px; line-height: 20px; }
+  a { color: #0969da; }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
+  main { max-width: 340px; margin: 48px auto; padding: 0 16px; }
+  h1 { font-size: 24px; line-height: 32px; font-weight: 400; text-align: center; margin: 0 0 16px; }
+  .box { background: #fff; border: 1px solid #d1d9e0; border-radius: 6px; padding: 16px; }
+  label.lbl { display: block; font-weight: 600; margin-bottom: 8px; }
+  .lrow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .lrow label { font-weight: 600; }
+  .lrow a { font-size: 12px; line-height: 18px; }
+  input[type=email], input[type=password], input[type=text] { width: 100%; height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #818b98; border-radius: 6px; margin-bottom: 16px; }
+  .pw { position: relative; }
+  .pw input { padding-right: 44px; }
+  .pw button { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: transparent; border-radius: 4px; cursor: pointer; display: grid; place-items: center; color: #59636e; }
+  .check { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+  .submit { display: block; width: 100%; height: 40px; font: inherit; font-weight: 600; color: #fff; background: #1f883d; border: 1px solid #1a7f37; border-radius: 6px; cursor: pointer; }
+  .alt { margin-top: 16px; padding: 16px; text-align: center; border: 1px solid #d1d9e0; border-radius: 6px; }
+  .alt p { margin: 0; }
+  footer { margin-top: 32px; text-align: center; }
+  footer ul { list-style: none; padding: 0; margin: 0; display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
+  footer a { color: #59636e; font-size: 12px; line-height: 18px; display: inline-block; padding: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sign in to Ledgerline</h1>
+  <form class="box" action="#" method="post">
+    <label class="lbl" for="email">Email address</label>
+    <input type="email" id="email" name="email" autocomplete="username" autocapitalize="off" required>
+    <div class="lrow">
+      <label for="password">Password</label>
+      <a href="#">Forgot password?</a>
+    </div>
+    <div class="pw">
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
+      <button type="button" aria-label="Show password" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3C4 3 1 8 1 8s3 5 7 5 7-5 7-5-3-5-7-5zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="check"><input type="checkbox" id="keep" name="keep"><label for="keep">Keep me signed in on this device</label></div>
+    <button class="submit" type="submit">Sign in</button>
+  </form>
+  <div class="alt"><p>New to Ledgerline? <a href="#">Create an account</a>.</p></div>
+  <footer>
+    <ul>
+      <li><a href="#">Terms</a></li>
+      <li><a href="#">Privacy</a></li>
+      <li><a href="#">Security</a></li>
+      <li><a href="#">Contact support</a></li>
+    </ul>
+  </footer>
+</main>
+</body>
+</html>

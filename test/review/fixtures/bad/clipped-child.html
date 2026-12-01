@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Clipped cell</title>
+<style>
+  body { font: 14px/20px system-ui, sans-serif; color: #18181b; background: #fff; margin: 24px; }
+  table { border-collapse: collapse; table-layout: fixed; width: 360px; }
+  td, th { padding: 8px; border-bottom: 1px solid #e4e4e7; text-align: left; }
+  td.name { width: 90px; overflow: hidden; white-space: nowrap; }  /* clips, no ellipsis */
+  td.name a { color: #1d4ed8; }
+</style></head>
+<body>
+<table>
+  <thead><tr><th scope="col" style="width:90px">Customer</th><th scope="col">Plan</th></tr></thead>
+  <tbody>
+    <tr><td class="name"><a href="#">Oluwaseun Adebayo-Fairweather</a></td><td>Pro, $49 per month</td></tr>
+    <tr><td class="name"><a href="#">Harbour and Finch Holdings Ltd</a></td><td>Team, $199 per month</td></tr>
+  </tbody>
+</table>
+</body></html>
