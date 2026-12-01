@@ -273,6 +273,13 @@ export function probe(options) {
     if (ti && parseInt(ti, 10) > 0) out.positiveTabindex.push({ sel: sel(el) });
   }
 
+  // The page background itself (html/body) is not in the element list above.
+  for (const root of [doc, document.body]) {
+    if (!root) continue;
+    const bi = cs(root).backgroundImage;
+    if (bi && bi.includes('gradient')) out.gradients.push({ sel: root.tagName.toLowerCase(), areaFrac: 1, image: bi.slice(0, 200), isText: false });
+  }
+
   // ---- content cut off or pushed past the right edge ----
   function scrollsOrClipsX(el) {
     let cur = el.parentElement;
@@ -483,18 +490,25 @@ export function focusProbe() {
   function snap(node) {
     if (!node || node.nodeType !== 1) return '';
     const s = getComputedStyle(node);
-    return [
-      s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset, s.boxShadow,
-      s.borderTopColor, s.borderBottomColor, s.borderTopWidth, s.backgroundColor,
-      s.backgroundImage, s.color, s.textDecorationLine,
-    ].join('|');
+    // Only count what can be seen: Chrome's own stylesheet changes outline-offset on
+    // focused links even when the outline is "none", which is invisible.
+    const outline = s.outlineStyle === 'none' || parseFloat(s.outlineWidth) === 0
+      ? 'none' : [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join(' ');
+    const border = ['Top', 'Right', 'Bottom', 'Left'].map((d) =>
+      s['border' + d + 'Style'] === 'none' || parseFloat(s['border' + d + 'Width']) === 0
+        ? 'none' : s['border' + d + 'Width'] + ' ' + s['border' + d + 'Color']).join(',');
+    return [outline, s.boxShadow, border, s.backgroundColor, s.backgroundImage, s.color, s.textDecorationLine].join('|');
   }
   function label(node) {
     let t = node.tagName.toLowerCase();
     if (node.id) return t + '#' + node.id;
     const cls = Array.from(node.classList).slice(0, 2);
     if (cls.length) t += '.' + cls.join('.');
-    const txt = (node.innerText || node.getAttribute('aria-label') || node.getAttribute('name') || '').trim().slice(0, 30);
+    const field = /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName);
+    const raw = field
+      ? node.getAttribute('aria-label') || node.getAttribute('placeholder') || node.getAttribute('name') || ''
+      : node.innerText || node.getAttribute('aria-label') || '';
+    const txt = raw.replace(/\s+/g, ' ').trim().slice(0, 30);
     return txt ? t + ' "' + txt + '"' : t;
   }
   const s = getComputedStyle(el);

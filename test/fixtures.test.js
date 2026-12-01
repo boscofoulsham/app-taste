@@ -75,6 +75,13 @@ test('contrast finding names the colours and the ratio', async () => {
   assert.match(f.message, /#a1a1aa on #ffffff = 2\.56:1, needs 4\.5:1/);
 });
 
+test('focus check catches a link with outline: none (Chrome only shifts outline-offset)', async () => {
+  const r = await cached('focus-bad.html');
+  const where = r.findings.filter((f) => f.rule === 'focus').map((f) => f.where);
+  assert.ok(where.some((w) => w.startsWith('a ')), where.join(', '));
+  assert.ok(where.some((w) => w.startsWith('button')), where.join(', '));
+});
+
 test('sideways scroll only at the widths where it happens', async () => {
   const r = await cached('hscroll-bad.html');
   const widths = new Set(r.findings.filter((f) => f.rule === 'horizontal-scroll').map((f) => f.width));
