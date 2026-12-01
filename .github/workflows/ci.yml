@@ -41,5 +41,13 @@ jobs:
           python-version: "3.12"
       # Reference validator from the Agent Skills spec:
       # https://github.com/agentskills/agentskills/tree/main/skills-ref
-      - run: pip install skills-ref
-      - run: skills-ref validate skills/app-taste
+      # The PyPI build names its command "agentskills", the source names it
+      # "skills-ref"; calling the module works for both.
+      - run: pip install skills-ref==0.1.1
+      - run: python -m skills_ref.cli validate skills/app-taste
+      # Claude Code's own validator for .claude-plugin/marketplace.json and plugin.json:
+      # https://code.claude.com/docs/en/plugins/marketplace-reference.md
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx -y @anthropic-ai/claude-code plugin validate .

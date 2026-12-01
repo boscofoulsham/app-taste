@@ -1,0 +1,92 @@
+/*
+  app-taste starter tokens. Copy into the project only if it has no tokens of
+  its own. Pick one density by setting data-density on <html> (default: regular).
+  Every text/background pair below passes WCAG AA (4.5:1) on --surface.
+*/
+:root {
+  /* Neutrals: one grey ramp for text, borders and surfaces */
+  --gray-0: #ffffff;
+  --gray-50: #f7f7f8;
+  --gray-100: #efeff1;
+  --gray-200: #e2e2e6;
+  --gray-300: #c9c9d0;
+  --gray-500: #6b6b76; /* 5.3:1 on white: lightest grey allowed for text */
+  --gray-700: #3f3f46;
+  --gray-900: #18181b;
+
+  --surface: var(--gray-0);
+  --surface-sunken: var(--gray-50);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --text: var(--gray-900);
+  --text-muted: var(--gray-500);
+
+  /* One accent: primary actions, links, selection, focus */
+  --accent: #1f5fd6;
+  --accent-hover: #194fb3;
+  --accent-soft: #e8effc;
+  --on-accent: #ffffff;
+
+  /* Status colours: status only */
+  --success: #15803d;
+  --success-soft: #e9f7ee;
+  --warning: #a16207;
+  --warning-soft: #fdf5e3;
+  --danger: #c2261f;
+  --danger-soft: #fdecea;
+
+  /* Type */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  /* Spacing: 4px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius: 6px;
+  --radius-lg: 8px;
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.12), 0 2px 4px rgb(0 0 0 / 0.08); /* menus, dialogs only */
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+
+  /* Density: regular */
+  --body: var(--text-md);
+  --control-h: 36px;
+  --row-h: 40px;
+  --group-gap: var(--space-6);
+}
+
+[data-density="compact"] {
+  --body: var(--text-sm);
+  --control-h: 32px;
+  --row-h: 32px;
+  --group-gap: var(--space-4);
+}
+
+[data-density="comfortable"] {
+  --body: var(--text-lg);
+  --control-h: 44px;
+  --row-h: 48px;
+  --group-gap: var(--space-8);
+}
+
+@media (max-width: 640px) {
+  :root { --control-h: 44px; }
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.num { font-variant-numeric: tabular-nums; text-align: right; }
