@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      # Headless Chromium that matches the installed playwright-core version.
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm test
+      # End-to-end: the CLI exactly as a user runs it, against a shipped example.
+      - name: e2e check (clean page must pass)
+        run: node bin/app-taste.js check examples/admin-table/after.html --out .app-taste/ci
+      - name: e2e check (sloppy page must fail)
+        shell: bash
+        run: |
+          set +e
+          node bin/app-taste.js check examples/admin-table/before.html --out .app-taste/ci-before
+          code=$?
+          test "$code" -eq 1
+
+  skill-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Reference validator from the Agent Skills spec:
+      # https://github.com/agentskills/agentskills/tree/main/skills-ref
+      - run: pip install skills-ref
+      - run: skills-ref validate skills/app-taste

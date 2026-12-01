@@ -1,0 +1,4 @@
+node_modules/
+.app-taste/
+*.tgz
+.DS_Store
