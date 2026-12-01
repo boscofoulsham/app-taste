@@ -27,6 +27,7 @@ const pairs = [
   ['targets', 'tap-target', 'fail'],
   ['overflow', 'text-clipped', 'fail'],
   ['overflow', 'text-spill', 'fail'],
+  ['squeezed', 'squeezed-text', 'warn'],
   ['hscroll', 'horizontal-scroll', 'fail'],
   ['spacing', 'spacing-scale', 'warn'],
   ['type', 'font-sizes', 'warn'],
@@ -119,3 +120,15 @@ test('long-text stress finds layouts that only break with longer content', async
   assert.equal(counts(r.findings).fail, 0);
   assert.ok(r.findings.some((f) => f.rule === 'long-text'), JSON.stringify(r.findings));
 });
+
+const examples = join(dir, '..', '..', 'examples');
+for (const ex of ['billing-settings', 'admin-table', 'onboarding-step']) {
+  test(`example ${ex}: after.html passes with every state, before.html fails`, async () => {
+    const good = await runCheck(join(examples, ex, 'after.html'), { browser, screenshots: false });
+    assert.ok(good.states.length > 1, 'after.states.json should be picked up');
+    assert.deepEqual(counts(good.findings), { fail: 0, warn: 0 }, JSON.stringify(good.findings.slice(0, 3)));
+    const bad = await runCheck(join(examples, ex, 'before.html'), { browser, screenshots: false });
+    assert.ok(counts(bad.findings).fail > 0);
+    assert.ok(counts(bad.findings).warn > 0);
+  });
+}

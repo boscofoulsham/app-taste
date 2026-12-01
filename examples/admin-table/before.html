@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- The "before": an admin users screen with the usual generated-UI tells. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User Management</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Poppins", "Segoe UI", sans-serif; background: #f5f3ff; color: #1e1b4b; text-align: center; }
+  .hero { background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%); color: #fff; padding: 56px 20px 72px; }
+  .hero h1 { margin: 0 0 10px; font-size: 38px; }
+  .hero p { margin: 0; color: #ddd6fe; font-size: 17px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; max-width: 1100px; margin: -44px auto 36px; padding: 0 20px; }
+  .stat { background: #fff; border-radius: 20px; padding: 30px; box-shadow: 0 25px 50px -12px rgba(76, 29, 149, 0.25); }
+  .stat .icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px; background: #ede9fe; font-size: 28px; line-height: 56px; }
+  .stat h3 { margin: 0 0 6px; font-size: 21px; }
+  .stat p { margin: 0; color: #a5a3c4; font-size: 15px; }
+  .panel { max-width: 1100px; margin: 0 auto 40px; background: #fff; border-radius: 20px; padding: 26px; box-shadow: 0 25px 50px -12px rgba(76, 29, 149, 0.25); }
+  .panel h2 { margin: 0 0 18px; font-size: 26px; }
+  .search { width: 340px; padding: 11px 18px; border-radius: 999px; border: 2px solid #e9e5ff; outline: none; font-size: 15px; }
+  table { width: 1040px; margin-top: 22px; border-collapse: collapse; }
+  th { padding: 14px; font-size: 13px; color: #a5a3c4; text-transform: uppercase; letter-spacing: 0.1em; }
+  td { padding: 14px; font-size: 15px; border-top: 1px solid #f1efff; }
+  .pill { display: inline-block; padding: 5px 13px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .p1 { background: #dcfce7; color: #4ade80; } .p2 { background: #fef9c3; color: #facc15; } .p3 { background: #fee2e2; color: #f87171; }
+  .p4 { background: #e0e7ff; color: #818cf8; } .p5 { background: #fce7f3; color: #f472b6; }
+  .act { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; font-size: 14px; outline: none; }
+  .fab { position: fixed; right: 30px; bottom: 30px; padding: 17px 26px; border-radius: 999px; border: 0; color: #fff; background: linear-gradient(135deg, #7c3aed, #2563eb); font-size: 15px; font-weight: 700; box-shadow: 0 20px 40px rgba(124, 58, 237, 0.45); outline: none; }
+  @media (max-width: 700px) { .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <h1>👥 User Management</h1>
+    <p>Manage your amazing team members all in one beautiful place ✨</p>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="icon">🚀</div><h3>Active Users</h3><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p></div>
+    <div class="stat"><div class="icon">📈</div><h3>Growth Rate</h3><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p></div>
+    <div class="stat"><div class="icon">🔒</div><h3>Secure Access</h3><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p></div>
+  </div>
+  <div class="panel">
+    <h2>✨ All Users</h2>
+    <input class="search" placeholder="🔍 Search users...">
+    <table>
+      <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        <tr><td>John Doe</td><td>john@example.com</td><td>Admin</td><td><span class="pill p1">Active</span></td><td><button class="act">✏️</button><button class="act">🗑️</button></td></tr>
+        <tr><td>Jane Doe</td><td>jane@example.com</td><td>Editor</td><td><span class="pill p2">Pending</span></td><td><button class="act">✏️</button><button class="act">🗑️</button></td></tr>
+        <tr><td>User 3</td><td>user3@example.com</td><td>Viewer</td><td><span class="pill p3">Suspended</span></td><td><button class="act">✏️</button><button class="act">🗑️</button></td></tr>
+        <tr><td>User 4</td><td>user4@example.com</td><td>Viewer</td><td><span class="pill p4">Invited</span></td><td><button class="act">✏️</button><button class="act">🗑️</button></td></tr>
+        <tr><td>User 5</td><td>user5@example.com</td><td>Billing</td><td><span class="pill p5">Trial</span></td><td><button class="act">✏️</button><button class="act">🗑️</button></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <button class="fab">+ Add User</button>
+</body>
+</html>

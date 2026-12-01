@@ -67,6 +67,14 @@ test('overflow: clipped, spilling, ellipsis without title', () => {
   assert.equal(checkOverflow([text({ textShare: 0.1, overflow: { ...wide, ox: 'visible' } })]).length, 0);
 });
 
+test('squeezed text: narrow box that wraps every few letters', () => {
+  const squeezed = text({ text: 'Oluwaseun Adebayo-Fairweather', chars: 29, longestWord: 18, box: { w: 40, h: 160 }, lineHeight: 20 });
+  assert.equal(checkOverflow([squeezed])[0].rule, 'squeezed-text');
+  assert.equal(checkOverflow([{ ...squeezed, box: { w: 220, h: 40 } }]).length, 0);
+  // a narrow numeric badge that wraps nothing is fine
+  assert.equal(checkOverflow([{ ...squeezed, chars: 3, longestWord: 3, box: { w: 30, h: 20 } }]).length, 0);
+});
+
 test('horizontal scroll and hidden cut-off content', () => {
   const vp = { w: 375, h: 812 };
   assert.equal(checkHorizontal({ scrollWidth: 900 }, [{ sel: 'table', right: 900 }], vp)[0].rule, 'horizontal-scroll');

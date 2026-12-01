@@ -1,0 +1,10 @@
+{
+  "states": {
+    "empty": "?state=empty",
+    "loading": "?state=loading",
+    "error": "?state=error",
+    "one": "?state=one",
+    "many": "?state=many",
+    "invalid": { "skip": "the only form is the search filter, which has no submit or validation" }
+  }
+}

@@ -1,6 +1,6 @@
 // Formats a check result as a short plain-text report an agent can act on.
 
-import { relative } from 'node:path';
+import { relative, isAbsolute } from 'node:path';
 
 const PER_RULE = 6;
 
@@ -47,7 +47,10 @@ export function formatReport(result, { cwd = process.cwd() } = {}) {
   if (result.skippedStates && result.skippedStates.length) {
     lines.push(`skipped on purpose: ${result.skippedStates.map((s) => `${s.state} (${s.reason})`).join('; ')}`);
   }
-  if (result.outDir) lines.push(`screenshots: ${relative(cwd, result.outDir) || '.'}/`);
+  if (result.outDir) {
+    const rel = relative(cwd, result.outDir);
+    lines.push(`screenshots: ${rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : result.outDir}/`);
+  }
   lines.push(`result: ${fails.length} fail, ${warns.length} warn`);
 
   for (const [label, list] of [['FAIL', fails], ['WARN', warns]]) {

@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- The "before": a billing settings page with the usual generated-UI tells. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Inter", sans-serif; background: #0f0b1e; color: #e9e5ff; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 50px 22px; text-align: center; }
+  h1 { font-size: 46px; margin: 0 0 10px; background: linear-gradient(90deg, #a78bfa, #60a5fa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: #6b6488; font-size: 18px; margin: 0 0 44px; }
+  .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin-bottom: 50px; }
+  .plan { background: #1a1433; border: 1px solid #2d2552; border-radius: 22px; padding: 34px 26px; box-shadow: 0 30px 60px rgba(124, 58, 237, 0.25); }
+  .plan .icon { width: 58px; height: 58px; margin: 0 auto 18px; border-radius: 18px; background: linear-gradient(135deg, #7c3aed, #2563eb); font-size: 28px; line-height: 58px; }
+  .plan h3 { margin: 0 0 8px; font-size: 23px; }
+  .plan p { margin: 0 0 22px; color: #6b6488; font-size: 15px; }
+  .plan button { padding: 13px 30px; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #7c3aed, #2563eb); font-weight: 700; outline: none; }
+  .card { background: #1a1433; border: 1px solid #2d2552; border-radius: 22px; padding: 30px; margin-bottom: 26px; box-shadow: 0 30px 60px rgba(124, 58, 237, 0.25); }
+  .card h2 { margin: 0 0 18px; font-size: 27px; }
+  .row { display: flex; gap: 14px; justify-content: center; }
+  input { width: 300px; padding: 13px 18px; border-radius: 14px; border: 1px solid #2d2552; background: #0f0b1e; color: #e9e5ff; outline: none; }
+  table { width: 1000px; border-collapse: collapse; margin: 0 auto; }
+  td, th { padding: 15px; border-bottom: 1px solid #2d2552; }
+  th { color: #4b4470; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+  .dl { width: 20px; height: 20px; padding: 0; border: 0; background: none; color: #a78bfa; outline: none; }
+  @media (max-width: 700px) { .plans { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>💎 Billing &amp; Plans</h1>
+    <p class="lead">Unlock your full potential with the perfect plan for your journey 🚀</p>
+    <div class="plans">
+      <div class="plan"><div class="icon">⚡</div><h3>Starter</h3><p>Lorem ipsum dolor sit amet consectetur adipiscing.</p><button>Choose Plan</button></div>
+      <div class="plan"><div class="icon">🚀</div><h3>Pro</h3><p>Lorem ipsum dolor sit amet consectetur adipiscing.</p><button>Choose Plan</button></div>
+      <div class="plan"><div class="icon">👑</div><h3>Enterprise</h3><p>Lorem ipsum dolor sit amet consectetur adipiscing.</p><button>Choose Plan</button></div>
+    </div>
+    <div class="card">
+      <h2>💳 Payment Details</h2>
+      <div class="row"><input placeholder="Card number"><input placeholder="Name on card"></div>
+    </div>
+    <div class="card">
+      <h2>📄 Invoices</h2>
+      <table>
+        <tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Status</th><th></th></tr>
+        <tr><td>Item 1</td><td>TBD</td><td>$0</td><td>Paid</td><td><button class="dl">⬇</button></td></tr>
+        <tr><td>Item 2</td><td>TBD</td><td>$0</td><td>Paid</td><td><button class="dl">⬇</button></td></tr>
+        <tr><td>Item 3</td><td>TBD</td><td>$0</td><td>Paid</td><td><button class="dl">⬇</button></td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

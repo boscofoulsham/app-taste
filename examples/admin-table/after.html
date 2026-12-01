@@ -1,0 +1,227 @@
+<!doctype html>
+<!--
+  app-taste example: admin users table.
+  Job: find a user and change their role or access. Main object: the users table.
+  Density: regular (14px body, 36px controls, 40px rows; 44px controls on phones).
+  Type scale: 12 / 14 / 20. One family (system UI). Tabular numerals for counts and dates.
+  States: ?state=empty | loading | error | one | many (listed in after.states.json).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Users - Northwind Logistics</title>
+<style>
+  :root {
+    --text: #18181b; --muted: #5b5b66; --border: #e2e2e6; --border-strong: #c9c9d0;
+    --surface: #ffffff; --sunken: #f7f7f8; --accent: #1f5fd6; --accent-hover: #194fb3;
+    --success: #15803d; --warning: #a16207; --danger: #c2261f;
+    --control-h: 36px; --row-pad: 8px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { font-family: var(--font); color: var(--text); background: var(--surface); }
+  body { margin: 0; font-size: 14px; line-height: 20px; }
+  a { color: var(--accent); }
+  :where(a, button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .topbar { display: flex; align-items: center; gap: 24px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+  .workspace { font-weight: 600; white-space: nowrap; }
+  @media (max-width: 640px) { .workspace { white-space: normal; overflow-wrap: anywhere; } }
+  .nav { display: flex; gap: 4px; overflow-x: auto; }
+  .nav a { display: block; padding: 12px 8px; color: var(--muted); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; }
+  .nav a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+
+  main { max-width: 1200px; padding: 24px; }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
+  .sub { margin: 4px 0 0; color: var(--muted); }
+  .btn { height: var(--control-h); padding: 0 16px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--sunken); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn:disabled { color: var(--muted); cursor: default; background: var(--surface); }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 12px 0; }
+  .field label { display: block; margin-bottom: 4px; color: var(--muted); }
+  .field input, .field select { height: var(--control-h); padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; color: var(--text); background: var(--surface); }
+  .field input { width: 280px; max-width: 100%; }
+  .count { margin: 0 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; padding-bottom: 8px; }
+
+  .table-wrap { position: relative; overflow-x: auto; border-top: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: var(--row-pad) 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { position: sticky; top: 0; background: var(--surface); color: var(--muted); font-weight: 500; white-space: nowrap; }
+  tbody tr:hover { background: var(--sunken); }
+  .name { font-weight: 500; overflow-wrap: anywhere; }
+  .email { color: var(--muted); overflow-wrap: anywhere; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .status { display: inline-block; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; line-height: 20px; font-weight: 500; white-space: nowrap; }
+  .status.active { color: var(--success); } .status.invited { color: var(--warning); } .status.suspended { color: var(--danger); }
+  .actions { white-space: nowrap; text-align: right; }
+  .actions .btn { height: 32px; padding: 0 12px; }
+  .empty-cell { color: var(--muted); }
+
+  .skeleton { display: block; height: 12px; border-radius: 4px; background: var(--border); }
+  .notice { padding: 32px 12px; }
+  .notice h2 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
+  .notice p { margin: 0 0 12px; color: var(--muted); }
+
+  .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 640px) {
+    :root { --control-h: 44px; }
+    .topbar { flex-direction: column; align-items: flex-start; gap: 0; padding: 12px 16px 0; }
+    .nav { width: 100%; }
+    .nav a { padding: 12px 8px; }
+    main { padding: 16px; }
+    .page-head { flex-direction: column; }
+    .field, .field input, .field select { width: 100%; }
+    .count { margin: 0; }
+    .nav { flex-wrap: wrap; }
+    .actions .btn { height: 44px; }
+    /* Phones: each row becomes a stacked block (name, then role and status), Edit on the right. */
+    thead { display: none; }
+    tbody tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    tbody td { display: block; padding: 0; border: 0; }
+    tbody td:first-child { grid-column: 1; grid-row: 1; }
+    tbody td:nth-child(2), tbody td:nth-child(3) { grid-column: 1; display: inline-block; }
+    tbody td:nth-child(2) { grid-row: 2; padding-top: 4px; color: var(--muted); }
+    tbody td:nth-child(3) { grid-row: 3; padding-top: 4px; }
+    tbody td.actions { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+    tbody td.notice { grid-column: 1 / -1; padding: 24px 0; }
+    td.hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="workspace">Northwind Logistics</span>
+    <nav class="nav" aria-label="Main">
+      <a href="#overview">Overview</a>
+      <a href="#shipments">Shipments</a>
+      <a href="#customers">Customers</a>
+      <a href="#users" aria-current="page">Users</a>
+      <a href="#settings">Settings</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="page-head">
+      <div>
+        <h1>Users</h1>
+        <p class="sub">People who can sign in to Northwind Logistics.</p>
+      </div>
+      <button class="btn btn-primary" type="button">Invite user</button>
+    </div>
+
+    <form class="filters" role="search" onsubmit="return false">
+      <div class="field">
+        <label for="q">Search</label>
+        <input id="q" type="search" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="role">Role</label>
+        <select id="role"><option>All roles</option><option>Owner</option><option>Admin</option><option>Dispatcher</option><option>Viewer</option></select>
+      </div>
+      <div class="field">
+        <label for="status">Status</label>
+        <select id="status"><option>Any status</option><option>Active</option><option>Invited</option><option>Suspended</option></select>
+      </div>
+      <p class="count" id="count" aria-live="polite"></p>
+    </form>
+
+    <div class="table-wrap" id="region">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num hide-sm">Last active</th>
+            <th scope="col" class="actions"><span class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager" id="pager"></div>
+  </main>
+
+<script>
+  // Realistic fixture: varied name lengths, real-looking emails, a missing value.
+  const team = [
+    ['Li Na', 'li.na@northwind.io', 'Owner', 'active', '2026-11-30T16:20:00', 'Today, 16:20'],
+    ['Oluwaseun Adebayo-Fairweather', 'seun.adebayo-fairweather@northwind.io', 'Admin', 'active', '2026-11-30T09:05:00', 'Today, 09:05'],
+    ['Marta Kowalczyk', 'marta.kowalczyk@northwind.io', 'Dispatcher', 'active', '2026-11-29T18:42:00', 'Yesterday'],
+    ['James O’Connell', 'j.oconnell@northwind.io', 'Dispatcher', 'active', '2026-11-27T11:10:00', '27 Nov'],
+    ['Priya Raghunathan', 'priya.r@northwind.io', 'Viewer', 'invited', null, null],
+    ['Tomás Ferreira', 'tomas.ferreira@northwind.io', 'Viewer', 'active', '2026-11-12T08:30:00', '12 Nov'],
+    ['Hannah Schmidt', 'hannah.schmidt@carrier-partner.de', 'Viewer', 'suspended', '2026-09-03T14:00:00', '3 Sep'],
+    ['Kwame Mensah', 'kwame.mensah@northwind.io', 'Dispatcher', 'active', '2026-11-30T07:55:00', 'Today, 07:55'],
+  ];
+  const first = ['Amelia', 'Noah', 'Sofia', 'Mateo', 'Aisha', 'Lucas', 'Yuki', 'Oscar', 'Leila', 'Ivan', 'Grace', 'Ravi'];
+  const last = ['Brown', 'Nakamura', 'Okafor', 'García', 'Lindqvist', 'Patel', 'Novak', 'Rossi', 'Haddad', 'Murphy'];
+  const roles = ['Dispatcher', 'Viewer', 'Viewer', 'Admin'];
+  function generated(n) {
+    return Array.from({ length: n }, (_, i) => {
+      const f = first[i % first.length], l = last[(i * 7) % last.length];
+      return [f + ' ' + l, (f + '.' + l).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') + '@northwind.io',
+        roles[i % roles.length], i % 11 === 0 ? 'invited' : 'active', '2026-11-' + String(30 - (i % 28)).padStart(2, '0') + 'T10:00:00', (30 - (i % 28)) + ' Nov'];
+    });
+  }
+
+  const state = new URLSearchParams(location.search).get('state') || 'default';
+  const rowsEl = document.getElementById('rows');
+  const countEl = document.getElementById('count');
+  const pagerEl = document.getElementById('pager');
+  const region = document.getElementById('region');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const label = { active: 'Active', invited: 'Invited', suspended: 'Suspended' };
+
+  function row([name, email, role, status, iso, seen]) {
+    const last = iso ? `<time datetime="${iso}" title="${esc(iso.replace('T', ' '))}">${esc(seen)}</time>` : '<span class="empty-cell">Never</span>';
+    return `<tr>
+      <td><div class="name">${esc(name)}</div><div class="email">${esc(email)}</div></td>
+      <td>${esc(role)}</td>
+      <td><span class="status ${status}">${label[status]}</span></td>
+      <td class="num hide-sm">${last}</td>
+      <td class="actions"><button class="btn" type="button" aria-label="Edit ${esc(name)}">Edit</button></td>
+    </tr>`;
+  }
+  function notice(title, text, action) {
+    rowsEl.innerHTML = `<tr><td colspan="5" class="notice"><h2>${title}</h2><p>${text}</p>${action || ''}</td></tr>`;
+  }
+  function pager(from, to, total) {
+    const fmt = (n) => n.toLocaleString('en-GB');
+    pagerEl.innerHTML = `<span>${fmt(from)}–${fmt(to)} of ${fmt(total)}</span>
+      <button class="btn" type="button" disabled>Previous</button><button class="btn" type="button"${to >= total ? ' disabled' : ''}>Next</button>`;
+  }
+
+  if (state === 'loading') {
+    region.setAttribute('aria-busy', 'true');
+    countEl.textContent = 'Loading users…';
+    rowsEl.innerHTML = Array.from({ length: 6 }, () => `<tr>
+      <td><span class="skeleton" style="width:160px;margin-bottom:8px"></span><span class="skeleton" style="width:220px"></span></td>
+      <td><span class="skeleton" style="width:72px"></span></td><td><span class="skeleton" style="width:56px"></span></td>
+      <td class="hide-sm"><span class="skeleton" style="width:64px;margin-left:auto"></span></td><td></td></tr>`).join('');
+  } else if (state === 'error') {
+    countEl.textContent = '';
+    notice("We couldn't load users", 'Something went wrong on our side. Nothing has changed in your workspace.', '<button class="btn" type="button">Try again</button>');
+  } else if (state === 'empty') {
+    document.getElementById('q').value = 'zebra';
+    countEl.textContent = '0 users';
+    notice('No users match “zebra”', 'Check the spelling, or search by email address instead.', '<button class="btn" type="button">Clear search</button>');
+  } else {
+    const list = state === 'one' ? team.slice(0, 1) : state === 'many' ? generated(25) : team;
+    const total = state === 'many' ? 1284 : list.length;
+    countEl.textContent = total.toLocaleString('en-GB') + (total === 1 ? ' user' : ' users');
+    rowsEl.innerHTML = list.map(row).join('');
+    if (state === 'one') {
+      rowsEl.insertAdjacentHTML('beforeend', '<tr><td colspan="5" class="notice"><h2>Only you so far</h2><p>Invite dispatchers and viewers so they can track shipments.</p><button class="btn" type="button">Invite user</button></td></tr>');
+    }
+    if (state === 'many') pager(1, 25, total);
+  }
+</script>
+</body>
+</html>

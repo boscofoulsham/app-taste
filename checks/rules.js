@@ -28,6 +28,8 @@ export const THRESHOLDS = {
   maxShadowBlur: 24,
   maxShadowed: 8,
   maxCentredShare: 0.4,
+  // A box narrower than about 5 ems can't hold a normal word at that size.
+  squeezedEms: 5,
 };
 
 // ---------------------------------------------------------------- contrast
@@ -144,6 +146,11 @@ export function checkOverflow(texts) {
     } else if (wide && !clipsX && o.ox === 'visible') {
       findings.push({ rule: 'text-spill', level: 'fail', where: t.sel, message: `"${t.text}" spills out of its box (${o.sw}px wide in ${o.cw}px)` });
     }
+    // Squeezed: the box is so narrow that a normal word can't fit, so text breaks every few letters.
+    if (t.box && t.chars >= 8 && t.longestWord >= 6 && t.box.w > 0 &&
+        t.box.w < t.fontSize * THRESHOLDS.squeezedEms && t.box.h >= t.lineHeight * 2.5) {
+      findings.push({ rule: 'squeezed-text', level: 'warn', where: t.sel, message: `"${t.text}" is squeezed into ${t.box.w}px and wraps every few letters; give the column a minimum width or stack the layout` });
+    }
     if (tall && clipsY && (o.lineClamp === 'none' || !o.lineClamp)) {
       findings.push({ rule: 'text-clipped', level: 'fail', where: t.sel, message: `"${t.text}" is cut off vertically (${o.sh}px of text in a ${o.ch}px box)` });
     }
@@ -153,9 +160,9 @@ export function checkOverflow(texts) {
 
 // ---------------------------------------------------------------- horizontal scroll
 
-export function checkHorizontal(doc, offRight, viewport) {
+export function checkHorizontal(doc, offRight, viewport, offscreenRight = []) {
   const findings = [];
-  const culprits = offRight.slice(0, 3).map((o) => `${o.sel} (right edge ${o.right}px)`).join('; ');
+  const culprits = (offRight.length ? offRight : doc.scrollWidth > viewport.w + 1 ? offscreenRight : []).slice(0, 3).map((o) => `${o.sel} (right edge ${o.right}px)`).join('; ');
   if (doc.scrollWidth > viewport.w + 1) {
     findings.push({
       rule: 'horizontal-scroll',
@@ -431,7 +438,7 @@ export function evaluateSnapshot(data) {
       ...contrast.findings,
       ...checkTargets(data.targets, data.viewport.w),
       ...checkOverflow(data.texts),
-      ...checkHorizontal(data.doc, data.offRight, data.viewport),
+      ...checkHorizontal(data.doc, data.offRight, data.viewport, data.offscreenRight),
       ...checkSpacing(data.spacing),
       ...checkType(data.texts, data.fontFamilies),
       ...checkPalette(data.colors),

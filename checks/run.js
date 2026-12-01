@@ -190,12 +190,12 @@ export async function runCheck(target, opts = {}) {
             add(checkFocus(await focusWalk(page)), st.name, w);
           }
           if (st.name === 'default' && stress && (w === widths[0] || w === widths[widths.length - 1])) {
-            const before = [...checkOverflow(data.texts), ...checkHorizontal(data.doc, data.offRight, data.viewport)];
+            const before = [...checkOverflow(data.texts), ...checkHorizontal(data.doc, data.offRight, data.viewport, data.offscreenRight)];
             const changed = await page.evaluate(lengthenText);
             if (changed) {
               await page.waitForTimeout(50);
               const longer = await page.evaluate(probe, {});
-              const after = [...checkOverflow(longer.texts), ...checkHorizontal(longer.doc, longer.offRight, longer.viewport)];
+              const after = [...checkOverflow(longer.texts), ...checkHorizontal(longer.doc, longer.offRight, longer.viewport, longer.offscreenRight)];
               const fresh = newFindings(before, after).map((f) => ({
                 ...f,
                 rule: 'long-text',

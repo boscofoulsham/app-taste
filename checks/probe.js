@@ -173,6 +173,7 @@ export function probe(options) {
     placeholders: [],
     pointerNonInteractive: [],
     offRight: [],
+    offscreenRight: [],
     dataRegions: [],
     forms: [],
     positiveTabindex: [],
@@ -205,6 +206,9 @@ export function probe(options) {
       display: s.display,
       disabled: isDisabled(el),
       hasTitle: !!el.closest('[title]') || !!el.getAttribute('aria-label'),
+      box: { w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height) },
+      lineHeight: parseFloat(s.lineHeight) || fontSize * 1.2,
+      longestWord: Math.max(...t.split(/\s+/).map((w) => w.length)),
       textShare: t.length / Math.max(1, (el.textContent || '').replace(/\s+/g, ' ').trim().length),
       overflow: {
         sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight,
@@ -286,6 +290,10 @@ export function probe(options) {
       // Report the outermost offender only.
       if (pr && pr.right > vw + 1 && !scrollsOrClipsX(parent)) continue;
       out.offRight.push({ sel: sel(el), right: Math.round(r.right), width: Math.round(r.width) });
+    } else if (r.left >= vw && r.width > 0 && cs(el).position !== 'fixed' && !scrollsOrClipsX(el)) {
+      // Entirely past the right edge: usually an absolutely positioned element that escaped
+      // its scroll container. Only used to name a culprit when the page scrolls sideways.
+      if (out.offscreenRight.length < 5) out.offscreenRight.push({ sel: sel(el), right: Math.round(r.right), width: Math.round(r.width) });
     }
   }
 
