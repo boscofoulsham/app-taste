@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Members</title>
+<style>
+html{font-family:Arial,Helvetica,sans-serif;color:#18181b;background:#fff}
+body{margin:0;padding:24px;font-size:14px;line-height:20px}
+h1{margin:0 0 16px;font-size:20px;line-height:28px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid #e4e4e7}
+th{color:#52525b;font-weight:600}
+.msg{margin:0;padding:24px 0;color:#3f3f46}
+</style></head>
+<body>
+<h1>Members</h1>
+<div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="msg" id="msg" hidden></p>
+<script>
+const people = [['Li Na','li.na@northwind.io','Owner'],['Oluwaseun Adebayo','seun@northwind.io','Admin'],['Marta Kowalczyk','marta.k@northwind.io','Member']];
+const state = new URLSearchParams(location.search).get('state') || 'default';
+const body = document.getElementById('rows');
+const msg = document.getElementById('msg');
+let rows = people;
+if (state === 'empty' || state === 'loading' || state === 'error') rows = [];
+if (state === 'one') rows = people.slice(0, 1);
+if (state === 'many') rows = Array.from({length: 300}, (_, i) => people[i % 3]);
+body.innerHTML = rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('');
+if (state === 'empty') { msg.hidden = false; msg.textContent = 'No members yet. Invite your team to get started.'; }
+if (state === 'loading') { msg.hidden = false; msg.textContent = 'Loading members'; }
+if (state === 'error') { msg.hidden = false; msg.textContent = 'We could not load members. Try again.'; }
+</script>
+</body></html>

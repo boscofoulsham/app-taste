@@ -1,0 +1,1 @@
+{ "states": { "empty": "?state=nothing-handles-this", "loading": "?state=loading", "error": "?state=error", "one": "?state=one", "many": "?state=many" } }

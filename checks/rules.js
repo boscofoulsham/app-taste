@@ -288,7 +288,7 @@ export function checkTells(data) {
     if (g.isText) {
       findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: 'gradient-filled text; use one solid ink colour' });
     } else if (g.areaFrac >= 0.02) {
-      findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: `gradient background over ${(g.areaFrac * 100).toFixed(0)}% of the viewport; app surfaces read better flat` });
+      findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: 'large gradient background; app surfaces read better flat' });
     }
   }
   for (const e of data.emoji) {

@@ -429,13 +429,17 @@ export function lengthenText() {
     for (const n of Array.from(el.childNodes)) {
       if (n.nodeType !== 3) continue;
       const t = n.nodeValue.trim();
-      if (t.length < 2) continue;
+      if (t.length < 2 || el.closest('script,style')) continue;
       if (/^[\d\s.,:%$€£+-]+$/.test(t)) {
+        // Figures get bigger, not longer sentences: $1,284.50 becomes $1,284.5000000.
         n.nodeValue = n.nodeValue.replace(t, t + '00000');
+      } else if (el.matches('td,dd')) {
+        // Data cells also get one long unbroken value, the way an email address or ID behaves.
+        const token = (t.replace(/[^A-Za-z0-9]/g, '').toLowerCase() + 'abcdefghijklmnopqrstuvwxyz').slice(0, 18);
+        n.nodeValue = n.nodeValue.replace(t, t + ' ' + t + ' ' + token + '@' + token + '.com');
       } else {
-        // Two copies joined: wraps where it can, and includes one long unbroken word.
-        const longWord = t.replace(/\s+/g, '').slice(0, 24);
-        n.nodeValue = n.nodeValue.replace(t, t + ' ' + longWord + longWord + ' ' + t);
+        // Everything else: three times as long, breakable at spaces.
+        n.nodeValue = n.nodeValue.replace(t, t + ' ' + t + ' ' + t);
       }
       changed++;
     }

@@ -1,0 +1,1 @@
+{ "states": { "empty": "?state=empty", "loading": { "skip": "" }, "error": "?state=error", "one": "?state=one", "many": "?state=many" } }
