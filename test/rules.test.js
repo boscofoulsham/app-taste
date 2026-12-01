@@ -31,6 +31,11 @@ test('contrast: translucent text and ancestor opacity lower the ratio', () => {
 test('contrast: measures against every gradient stop and skips photos', () => {
   const onGradient = text({ color: 'rgb(255, 255, 255)', bgImage: 'linear-gradient(rgb(37, 99, 235), rgb(191, 219, 254))', bgLayers: ['rgba(0, 0, 0, 0)'] });
   assert.equal(checkContrast([onGradient]).findings.length, 1);
+  // A translucent white card over a pastel gradient: the card layer must be composited on top.
+  const onCard = text({ color: 'rgb(196, 181, 253)', bgLayers: ['rgba(255, 255, 255, 0.7)'], bgImage: 'radial-gradient(rgb(196, 181, 253), rgba(0, 0, 0, 0) 40%)', bgImageBase: 'rgb(250, 245, 255)' });
+  const m = checkContrast([onCard]).findings[0].message;
+  assert.doesNotMatch(m, /#c4b5fd on #c4b5fd/);
+  assert.match(m, /on #e[0-9a-f]{5}/);
   const onPhoto = text({ bgImage: 'url("hero.jpg")' });
   const r = checkContrast([onPhoto]);
   assert.equal(r.findings.length, 0);

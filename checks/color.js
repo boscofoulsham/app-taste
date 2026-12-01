@@ -55,6 +55,17 @@ function clamp255(n) {
   return Math.max(0, Math.min(255, n));
 }
 
+/** Composite layers (listed from the element outwards) onto an opaque base colour. */
+export function flattenOnto(layers, base) {
+  let out = base;
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const c = layers[i];
+    if (!c || c.a === 0) continue;
+    out = over(c, out);
+  }
+  return out;
+}
+
 /** Composite `top` over an opaque `bottom` (source-over). */
 export function over(top, bottom) {
   const a = top.a;
@@ -68,13 +79,7 @@ export function over(top, bottom) {
 
 /** Flatten a stack of background layers, listed from the element outwards, onto white. */
 export function flatten(layers) {
-  let base = { r: 255, g: 255, b: 255, a: 1 }; // the canvas is white unless something paints it
-  for (let i = layers.length - 1; i >= 0; i--) {
-    const c = layers[i];
-    if (!c || c.a === 0) continue;
-    base = over(c, base);
-  }
-  return base;
+  return flattenOnto(layers, { r: 255, g: 255, b: 255, a: 1 }); // the canvas is white unless something paints it
 }
 
 function channel(v) {

@@ -6,7 +6,7 @@
 // 'warn' = a judgement call the agent should fix or explain.
 
 import {
-  parseColor, flatten, over, contrastRatio, requiredRatio, toHex,
+  parseColor, flatten, flattenOnto, over, contrastRatio, requiredRatio, toHex,
   isChromatic, hueFamily, gradientColors,
 } from './color.js';
 
@@ -45,8 +45,13 @@ export function checkContrast(texts) {
     if (t.bgImage) {
       const stops = gradientColors(t.bgImage);
       if (!stops.length) { skipped++; continue; } // a photo or url(): can't measure honestly
-      const under = flatten(t.bgLayers.slice(1).map(parseColor).filter(Boolean));
-      backgrounds = stops.map((c) => over(c, under));
+      // The gradient owner's background colour sits under the image; the layers
+      // between the text and the gradient owner sit on top of it.
+      const white = { r: 255, g: 255, b: 255, a: 1 };
+      const ownerBase = flattenOnto([parseColor(t.bgImageBase) || { r: 0, g: 0, b: 0, a: 0 }], white);
+      const inner = t.bgLayers.map(parseColor);
+      if (inner.some((l) => l === null)) { skipped++; continue; }
+      backgrounds = stops.map((c) => flattenOnto(inner, over(c, ownerBase)));
     } else {
       const layers = t.bgLayers.map(parseColor);
       if (layers.some((l) => l === null)) { skipped++; continue; }

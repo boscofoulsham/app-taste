@@ -105,14 +105,10 @@ async function settle(page, waitMs, waitFor) {
 
 async function focusWalk(page, maxTabs = 40) {
   const results = [];
-  const seen = new Set();
   for (let i = 0; i < maxTabs; i++) {
     await page.keyboard.press('Tab');
     const r = await page.evaluate(focusProbe);
-    if (!r) break;
-    const key = r.sel;
-    if (seen.has(key) && i > 0) break; // wrapped around
-    seen.add(key);
+    if (!r || r.wrapped) break;
     results.push(r);
   }
   return results;

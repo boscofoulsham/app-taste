@@ -94,12 +94,14 @@ export function probe(options) {
     const layers = [];
     let opacity = 1;
     let image = null;
+    let imageBase = null;
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const s = cs(cur);
       opacity *= parseFloat(s.opacity || '1');
       if (s.backgroundImage && s.backgroundImage !== 'none') {
         image = s.backgroundImage;
+        imageBase = s.backgroundColor; // painted under the image
         break;
       }
       const c = s.backgroundColor;
@@ -114,7 +116,7 @@ export function probe(options) {
       }
       cur = cur.parentElement;
     }
-    return { layers, image, opacity };
+    return { layers, image, imageBase, opacity };
   }
 
   function accessibleName(el) {
@@ -198,6 +200,7 @@ export function probe(options) {
       color: s.color,
       bgLayers: bg.layers,
       bgImage: bg.image,
+      bgImageBase: bg.imageBase,
       opacity: bg.opacity,
       fontSize,
       fontWeight: s.fontWeight,
@@ -473,6 +476,10 @@ export function contentFingerprint() {
 export function focusProbe() {
   const el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) return null;
+  // Mark each element we visit so we know when Tab has wrapped around, even if
+  // two elements look the same (e.g. two unlabelled inputs).
+  if (el.hasAttribute('data-app-taste-focus')) return { wrapped: true };
+  el.setAttribute('data-app-taste-focus', '');
   function snap(node) {
     if (!node || node.nodeType !== 1) return '';
     const s = getComputedStyle(node);
