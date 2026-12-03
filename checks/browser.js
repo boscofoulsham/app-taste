@@ -15,10 +15,13 @@
 //   - WebRTC may only use proxied TCP, so it sends no UDP;
 //   - SharedWorker is switched off.
 // Everything the page is allowed to load is fetched by app-taste in Node and handed to the
-// browser (guard.js), so none of it needs the browser's network. launchBrowser() then checks
-// the result: it opens a listener on 127.0.0.1 for a moment and makes sure the browser,
-// with no route installed, can't reach it. If it can (a managed Chrome whose proxy policy
-// overrides the command line, say), it refuses to run.
+// browser (guard.js), so none of it needs the browser's network. Each of the proxy and the
+// resolver rule is enough on its own (round4-fixes.test.js launches with one at a time), so a
+// Chrome whose proxy is set by managed policy, which overrides --proxy-server, still has no
+// network: the resolver rule refuses IP literals too. Playwright's default headless shell
+// doesn't read managed policies at all. launchBrowser() then checks the result: it opens a
+// listener on 127.0.0.1 for a moment and makes sure the browser, with no route installed,
+// can't reach it. If it can, for whatever reason, it refuses to run.
 // Chromium switches: https://source.chromium.org/chromium/chromium/src/+/main:net/base/host_mapping_rules.h
 //   (--host-resolver-rules), https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md
 //   (--proxy-server, --proxy-bypass-list, "<-loopback>"),
@@ -71,7 +74,7 @@ export async function checkNetworkOff(browser) {
   if (hits) {
     throw new NetworkNotOffError(
       'this browser can still reach the network directly, so app-taste could not stop a page from reaching local services. ' +
-      'This happens when a browser policy sets its proxy. Use Playwright\'s Chromium instead: npx playwright-core install chromium',
+      'Use Playwright\'s Chromium instead: npx playwright-core install chromium',
     );
   }
 }
