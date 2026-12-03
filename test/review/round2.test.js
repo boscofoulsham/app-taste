@@ -1,7 +1,6 @@
 // Review round 2 (Gate 2, 3 Dec 2026): re-checks the round-1 fixes with new variants, and
-// reproduces new findings. Tests marked `todo` reproduce an open finding from
-// /home/claude/builds/app-taste.review2.md and fail today; `todo` keeps `npm test` green.
-// When a finding is fixed, its test should start passing; then drop the `todo`.
+// reproduces new findings. Tests marked `fixed` reproduced a finding from
+// /home/claude/builds/app-taste.review2.md; they failed before the round-2 fixes.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -82,25 +81,19 @@ test('round 2 (H4): the skeleton exemption does not hide real low-contrast text 
   assert.match(c[0].message, /Loading invoices/);
 });
 
-// ---------------------------------------------------------------- open findings (todo until fixed)
+// ---------------------------------------------------------------- round-2 findings (fixed)
 
-test('round 2 (H-B, open): text in the middle of an entrance animation is not measured as if the fade were its colour', {
-  ...T, todo: 'probe runs 150ms after load while CSS and Web Animations fades are still running',
-}, async () => {
+test('round 2 (H-B, fixed): text in the middle of an entrance animation is not measured as if the fade were its colour', T, async () => {
   const r = await check(r2('fade-in.html'), { widths: [375, 1280] });
   assert.equal(fails(r, 'contrast').length, 0, fmt(fails(r)));
 });
 
-test('round 2 (M-A, open): a name cut off by its cell, inside a flex/block wrapper, is a text-clipped FAIL', {
-  ...T, todo: 'M2 fix only covers clipping boxes whose descendants are all inline',
-}, async () => {
+test('round 2 (M-A, fixed): a name cut off by its cell, inside a flex/block wrapper, is a text-clipped FAIL', T, async () => {
   const r = await check(r2('clip-flex-cell.html'));
   assert.ok(fails(r, 'text-clipped').length >= 2, fmt(r.findings));
 });
 
-test('round 2 (M-B, open): the Tab walk carries on past an iframe and checks the buttons after it', {
-  ...T, todo: 'focusPrepare treats a second stop inside the same iframe as "wrapped" and stops the walk',
-}, async () => {
+test('round 2 (M-B, fixed): the Tab walk carries on past an iframe and checks the buttons after it', T, async () => {
   // Control: without the iframe the two buttons fail (they have no focus style).
   const control = await checkVariant('focus-iframe.html', (h) => h.replace(/<iframe[\s\S]*?<\/iframe>/, ''));
   assert.equal(fails(control, 'focus').length, 2, fmt(control.findings));
@@ -108,31 +101,23 @@ test('round 2 (M-B, open): the Tab walk carries on past an iframe and checks the
   assert.equal(fails(r, 'focus').length, 2, fmt(r.findings));
 });
 
-test('round 2 (M-B, open): the Tab walk carries on past a shadow root with two stops', {
-  ...T, todo: 'document.activeElement is the shadow host for both stops, so the walk thinks it wrapped',
-}, async () => {
+test('round 2 (M-B, fixed): the Tab walk carries on past a shadow root with two stops', T, async () => {
   const r = await check(r2('focus-shadow.html'));
   assert.equal(fails(r, 'focus').length, 1, fmt(r.findings));
   assert.match(fails(r, 'focus')[0].where, /Apply filters/);
 });
 
-test('round 2 (M-C, open): text on a dark canvas (color-scheme: dark, no background set) is not a contrast FAIL', {
-  ...T, todo: 'paintStack always starts from a white canvas',
-}, async () => {
+test('round 2 (M-C, fixed): text on a dark canvas (color-scheme: dark, no background set) is not a contrast FAIL', T, async () => {
   const r = await check(r2('dark-canvas.html'));
   assert.equal(fails(r, 'contrast').length, 0, fmt(fails(r)));
 });
 
-test('round 2 (L, open): a validation message shown on blur is not a focus indicator', {
-  ...T, todo: 'any pixel change after blur() counts, including what blur handlers draw',
-}, async () => {
+test('round 2 (L, fixed): a validation message shown on blur is not a focus indicator', T, async () => {
   const r = await check(r2('focus-blur-message.html'));
   assert.equal(fails(r, 'focus').length, 1, fmt(r.findings));
 });
 
-test('round 2 (L, open): placeholder text and input type=submit labels are measured for contrast', {
-  ...T, todo: 'only text nodes are measured; text drawn by form controls is not',
-}, async () => {
+test('round 2 (L, fixed): placeholder text and input type=submit labels are measured for contrast', T, async () => {
   const r = await check(r2('control-text.html'));
   assert.ok(fails(r, 'contrast').length >= 2, fmt(r.findings));
 });

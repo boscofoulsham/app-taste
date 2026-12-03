@@ -144,3 +144,18 @@ test('a malformed states file is a usage error', async () => {
   assert.equal(r.code, 2);
   assert.match(r.err, /needs a "states" object/);
 });
+
+test('--allow-host and --root are checked before anything runs', async () => {
+  const bad = await run(['check', join(fx, 'contrast-good.html'), '--allow-host', 'http://cdn.example/', '--no-screenshots']);
+  assert.equal(bad.code, 2);
+  assert.match(bad.err, /--allow-host takes host names/);
+  const url = await run(['check', 'http://127.0.0.1:9/', '--root', '.', '--no-screenshots']);
+  assert.equal(url.code, 2);
+  assert.match(url.err, /--root only applies to a file/);
+  const missing = await run(['check', 'file:///no/such/page.html', '--no-screenshots']);
+  assert.equal(missing.code, 2);
+  assert.match(missing.err, /not found/);
+  const help = await run(['--help']);
+  assert.match(help.out, /--allow-host <hosts>/);
+  assert.match(help.out, /--root <dir>/);
+});

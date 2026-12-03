@@ -1,7 +1,7 @@
 // Review round 2 (Gate 2, 3 Dec 2026): output folder and states-file safety.
 // Canary oracle: a file outside the page's folder holds a unique string; the check must never
-// measure or screenshot it unless --any-state-url is passed. Tests marked `todo` reproduce an
-// open finding from /home/claude/builds/app-taste.review2.md and fail today.
+// measure or screenshot it unless --any-state-url is passed. Tests marked `fixed` reproduced a
+// finding from /home/claude/builds/app-taste.review2.md and failed before the round-2 fixes.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, symlinkSync, statSync } from 'node:fs';
@@ -79,9 +79,7 @@ test('round 2 (H5): --force into a folder of the user\'s files, then two more ru
   assert.deepEqual(readdirSync(pub).sort(), [MANIFEST, 'default-375.png', 'hero-1280.png', 'icon-192.png', 'logo-512.png', 'notes.md', 'report.json', 'report.md'].sort());
 });
 
-test('round 2 (L, open): two runs of the same page at once both finish', {
-  ...T, todo: 'the second run exits 2 saying a file "app-taste didn\'t write" exists; it was the other run',
-}, async () => {
+test('round 2 (L, fixed): two runs of the same page at once both finish', T, async () => {
   const base = tmp();
   writeFileSync(join(base, 'page.html'), '<!DOCTYPE html><html lang="en"><title>p</title><main><h1>Billing</h1></main></html>');
   const args = ['check', 'page.html', '--widths', '375,768,1280', '--no-stress'];
@@ -137,9 +135,7 @@ for (const [name, html] of [
   ['a JS redirect after load', (u) => `<!DOCTYPE html><html lang="en"><title>l</title><p>x</p><script>setTimeout(() => { location.href = ${JSON.stringify(u)}; }, 20)</script></html>`],
   ['an iframe', (u) => `<!DOCTYPE html><html lang="en"><title>l</title><h1>Team</h1><iframe title="t" src="${u}" style="width:600px;height:60px;border:0"></iframe></html>`],
 ]) {
-  test(`round 2 (H-A, open): a state page in the folder cannot reach a file outside it through ${name}`, {
-    ...T, todo: 'the origin check runs once, right after goto(); file:// pages can iframe or navigate to any file:// URL',
-  }, async () => {
+  test(`round 2 (H-A, fixed): a state page in the folder cannot reach a file outside it through ${name}`, T, async () => {
     assert.equal(await leaks(html), false, 'the secret file outside the folder reached the screenshot or the measurements');
   });
 }
