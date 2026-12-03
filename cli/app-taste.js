@@ -23,7 +23,8 @@ Check options:
   --force                allow adding files to a non-empty --out folder app-taste didn't
                          create. It still never deletes or overwrites a file it didn't write.
   --any-state-url        let the states file point outside the page's origin (or, for a
-                         file, outside its folder). Off by default.
+                         file, outside its folder). That folder or origin is opened to
+                         that state only. Off by default.
   --root <dir>           for a file: the folder the page may load files from (default: the
                          page's own folder). Nothing outside it is served.
   --allow-host <hosts>   comma-separated hosts the page may also load from, e.g.

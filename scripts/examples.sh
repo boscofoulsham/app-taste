@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")/.."
 for ex in billing-settings admin-table onboarding-step; do
   for side in before after; do
-    log=$(node bin/app-taste.js check "examples/$ex/$side.html" 2>&1)
+    log=$(node cli/app-taste.js check "examples/$ex/$side.html" 2>&1)
     code=$?
     mkdir -p .app-taste/logs
     printf '%s\n' "$log" > ".app-taste/logs/$ex-$side.txt"

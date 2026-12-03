@@ -135,6 +135,10 @@ test('Claude Code plugin and marketplace manifests are consistent', () => {
   assert.ok(entry.source.startsWith('./') && !entry.source.includes('..'));
   assert.ok(existsSync(join(root, entry.source, 'skills', 'app-taste', 'SKILL.md')), 'plugin root must contain skills/app-taste');
   assert.equal(plugin.version, pkg.version);
+  // claude.ai and Cowork don't install a plugin with a top-level bin/ folder
+  // (https://code.claude.com/docs/en/plugins-reference, "Standard layout"), so the CLI lives in cli/.
+  assert.ok(!existsSync(join(root, entry.source, 'bin')), 'the plugin root must not have a bin/ folder');
+  assert.ok(Object.values(pkg.bin).every((p) => !p.startsWith('bin/')), JSON.stringify(pkg.bin));
   const { data } = parseFrontmatter(readFileSync(join(skillDir, 'SKILL.md'), 'utf8'));
   assert.equal(data.metadata.version, pkg.version);
 });

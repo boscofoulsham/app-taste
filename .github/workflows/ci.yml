@@ -23,12 +23,12 @@ jobs:
       - run: npm test
       # End-to-end: the CLI exactly as a user runs it, against a shipped example.
       - name: e2e check (clean page must pass)
-        run: node bin/app-taste.js check examples/admin-table/after.html --out .app-taste/ci
+        run: node cli/app-taste.js check examples/admin-table/after.html --out .app-taste/ci
       - name: e2e check (sloppy page must fail)
         shell: bash
         run: |
           set +e
-          node bin/app-taste.js check examples/admin-table/before.html --out .app-taste/ci-before
+          node cli/app-taste.js check examples/admin-table/before.html --out .app-taste/ci-before
           code=$?
           test "$code" -eq 1
 

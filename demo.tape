@@ -6,11 +6,11 @@ Set Width 1200
 Set Height 720
 Set Theme "GitHub Light"
 
-Type "node bin/app-taste.js check examples/onboarding-step/before.html --out .app-taste/demo-before"
+Type "node cli/app-taste.js check examples/onboarding-step/before.html --out .app-taste/demo-before"
 Enter
 Sleep 6s
 Type "clear"
 Enter
-Type "node bin/app-taste.js check examples/onboarding-step/after.html --out .app-taste/demo-after"
+Type "node cli/app-taste.js check examples/onboarding-step/after.html --out .app-taste/demo-after"
 Enter
 Sleep 6s

@@ -1,4 +1,4 @@
-// End-to-end: runs bin/app-taste.js the way a user (or an agent) does.
+// End-to-end: runs cli/app-taste.js the way a user (or an agent) does.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const bin = join(root, 'bin', 'app-taste.js');
+const bin = join(root, 'cli', 'app-taste.js');
 const fx = join(root, 'test', 'fixtures');
 
 function run(args, cwd = root) {

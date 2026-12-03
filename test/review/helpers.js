@@ -30,7 +30,7 @@ export const fails = (r, rule) => r.findings.filter((f) => f.level === 'fail' &&
 
 export function cli(args, cwd = root) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [join(root, 'bin', 'app-taste.js'), ...args], { cwd, env: process.env });
+    const p = spawn(process.execPath, [join(root, 'cli', 'app-taste.js'), ...args], { cwd, env: process.env });
     let out = '';
     let err = '';
     p.stdout.on('data', (d) => { out += d; });
