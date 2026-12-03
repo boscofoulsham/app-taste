@@ -420,7 +420,7 @@ export async function runCheck(target, opts = {}) {
           const leftHome = () => {
             const nav = refused.find((b) => b.mainFrame);
             if (nav && nav.why === 'local address') {
-              return `${nav.host} is at ${nav.address}, a ${nav.addressKind} address. app-taste only connects to a local address written as an IP or localhost in the target URL or --allow-host (http://127.0.0.1:<port>/ or http://localhost:<port>/), not one a states file or the page points at`;
+              return `${nav.host} is at ${nav.address}, a ${nav.addressKind} address. app-taste only connects to a local address and port written in the target URL or --allow-host, with the address as an IP or localhost (http://127.0.0.1:<port>/ or http://localhost:<port>/), not one a states file or the page points at`;
             }
             if (nav && nav.why === 'fetch failed') return couldNotLoad(nav);
             if (nav) return `tried to leave for ${nav.url}, which was blocked`;

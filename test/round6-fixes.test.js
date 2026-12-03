@@ -84,7 +84,7 @@ test('L-V: with --any-state-url and a typed localhost:<port> target, a state on 
     assert.doesNotMatch(JSON.stringify(r), /R6CANARY/);
     const f = loadFail(r).find((x) => x.state === 'svc');
     assert.ok(f, JSON.stringify(r.findings));
-    assert.match(f.message, new RegExp(`${host.replace(/\./g, '\\.')}:${p.victim} is at 127\\.0\\.0\\.1, a loopback address`));
+    assert.match(f.message, new RegExp(`${host.replace(/\./g, '\\.')}:${p.victim} is at 127\\.0\\.0\\.1, a loopback address\\. app-taste only connects to a local address and port written in the target URL or --allow-host`));
     assert.ok(!loadFail(r).some((x) => x.state === 'default'), 'the typed port itself still loads');
     r.out.release();
   }

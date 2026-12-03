@@ -253,7 +253,7 @@ test('m7 (end to end): an --any-state-url state at a local address is refused, a
   assert.deepEqual(v.log, [], 'the local service was reached');
   const f = loadFail(r).find((x) => x.state === 'svc');
   assert.ok(f, JSON.stringify(r.findings));
-  assert.match(f.message, /127\.0\.0\.1:\d+ is at 127\.0\.0\.1, a loopback address\. app-taste only connects to a local address written as an IP or localhost in the target URL or --allow-host .*not one a states file or the page points at/);
+  assert.match(f.message, /127\.0\.0\.1:\d+ is at 127\.0\.0\.1, a loopback address\. app-taste only connects to a local address and port written in the target URL or --allow-host, with the address as an IP or localhost .*not one a states file or the page points at/);
 });
 
 test('m14: a stray promise rejection doesn\'t kill the CLI; the report is still written and the exit code is 2', T, async () => {
