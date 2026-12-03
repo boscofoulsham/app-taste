@@ -1,0 +1,5 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>round 2</title><style>body{font:14px/20px system-ui,sans-serif;margin:24px;color:#18181b;background:#fff}a{color:#1d4ed8}</style><style>button.x{outline:none;border:1px solid #d4d4d8;background:#fff;padding:8px 12px;font:inherit}</style>
+<!-- Review round 2: a web component with two Tab stops in its shadow root (a date range), then a
+     button with no focus style. -->
+</head><body><main><div id="range"></div> <button class="x" type="button">Apply filters</button>
+<script>document.getElementById('range').attachShadow({ mode: 'open' }).innerHTML = '<button>From</button> <button>To</button>';</script></main></body></html>

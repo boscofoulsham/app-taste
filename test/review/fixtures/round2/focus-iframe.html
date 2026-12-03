@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>round 2</title><style>body{font:14px/20px system-ui,sans-serif;margin:24px;color:#18181b;background:#fff}a{color:#1d4ed8}</style><style>input{border:1px solid #71717a;padding:6px;font:inherit}input:focus{outline:2px solid #1d4ed8}
+button{outline:none;border:1px solid #d4d4d8;background:#fff;padding:8px 12px;font:inherit}</style>
+<!-- Review round 2: a card form with the card fields in an iframe (the Stripe Elements shape).
+     The iframe's inputs show a blue ring. The two buttons after it have no focus style at all. -->
+</head><body><main><form><p><label for="n">Name on card</label> <input id="n"></p>
+<iframe title="Card details" style="height:44px;width:320px;border:0" srcdoc="<input aria-label='Card number' style='outline:none;border:1px solid #71717a;padding:6px' onfocus='this.style.outline=&quot;2px solid #1d4ed8&quot;' onblur='this.style.outline=&quot;none&quot;'><input aria-label='CVC' style='width:60px;border:1px solid #71717a;padding:6px;outline:none' onfocus='this.style.outline=&quot;2px solid #1d4ed8&quot;' onblur='this.style.outline=&quot;none&quot;'>"></iframe>
+<p><button type="button">Save card</button> <button type="button">Cancel</button></p></form></main></body></html>

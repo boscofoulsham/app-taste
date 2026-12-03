@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>round 2</title><style>body{font:14px/20px system-ui,sans-serif;margin:24px;color:#18181b;background:#fff}a{color:#1d4ed8}</style><style>
+.peer{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.track{display:inline-block;width:36px;height:20px;border-radius:10px;background:#d4d4d8}
+.peer:focus-visible + .track{box-shadow:0 0 0 2px #fff,0 0 0 4px #2563eb}
+.grp{display:flex;border:1px solid #71717a;border-radius:6px}
+.grp:focus-within{outline:2px solid #2563eb;outline-offset:1px}
+.grp input{border:0;outline:none;padding:6px;font:inherit}
+.grp span{padding:6px;color:#3f3f46}
+.gv input{position:absolute;opacity:0;width:40px;height:40px;margin:0}
+.gv label{padding-left:48px;display:inline-block;min-height:40px;position:relative}
+.gv label::before{content:"";position:absolute;left:0;top:0;width:36px;height:36px;border:2px solid #0b0c0c;border-radius:50%}
+.gv input:focus + label::before{box-shadow:0 0 0 4px #ffdd00}
+button.b{border:1px solid #71717a;background:#fff;padding:6px 12px;font:inherit;outline:none}
+button.b:focus-visible{background:#eff6ff;border-color:#1d4ed8}
+</style>
+<!-- Review round 2: focus shown somewhere other than an outline on the element: on a sibling
+     switch track, on the parent of an input add-on (focus-within), on a label ::before (GOV.UK
+     radios), and as a background change. None of these should fail. -->
+</head><body><main>
+<label><input class="peer" type="checkbox" role="switch"><span class="track"></span> Email me</label>
+<p><label for="site">Website</label></p><div class="grp"><span>https://</span><input id="site"></div>
+<div class="gv"><input id="r1" type="radio" name="r"><label for="r1">Yes</label></div>
+<p><button class="b" type="button">Save</button></p>
+</main></body></html>

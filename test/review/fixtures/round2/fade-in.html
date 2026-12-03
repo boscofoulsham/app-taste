@@ -1,0 +1,11 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>round 2</title>
+<!-- Review round 2: an entrance animation (Tailwind animate-in / framer-motion initial={{opacity: 0}}
+     shape). At rest the text is #18181b on white, 17.7:1. The page ignores prefers-reduced-motion,
+     as framer-motion does by default. Nothing here should fail contrast. -->
+<style>body{font:14px/20px system-ui,sans-serif;margin:24px;color:#18181b;background:#fff}a{color:#1d4ed8}
+@keyframes fade-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+main{animation:fade-in .8s ease-out both}</style></head>
+<body><main><h1>Invoices</h1><p>Paid invoices from the last 30 days.</p><p><a href="/export">Export</a></p>
+<section id="js"><h2>Upcoming</h2><p>Next invoice on 1 January.</p></section></main>
+<script>document.getElementById('js').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, fill: 'both' });</script>
+</body></html>
