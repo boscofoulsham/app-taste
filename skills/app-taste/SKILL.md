@@ -133,7 +133,7 @@ It screenshots the page at 375, 768 and 1280px wide (and every state in the stat
 Then:
 
 1. Fix every `FAIL` and run it again. Repeat until there are none.
-2. For every `WARN`, fix it or write one line saying why it stays.
+2. For every `WARN`, fix it or write one line saying why it stays. A `blocked` warning means the page asked for something outside its folder or origin (a CDN stylesheet, a web font) and the checker refused it, so the screen may have been measured unstyled: re-run with `--allow-host <host>` for hosts the page really needs, or `--root <folder>` for its own files in a parent folder.
 3. Open the screenshots it saved (at least the 375 and 1280 ones) and look at them. The checker cannot tell whether the hierarchy is right or the screen makes sense; you can.
 
 ## 11. Hand back

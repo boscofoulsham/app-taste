@@ -67,7 +67,7 @@ Three screens, each as a "before" with the usual tells and an "after" built with
 | Screen | Before | After |
 | --- | --- | --- |
 | [Admin users table](examples/admin-table) | ![before](examples/admin-table/screenshots/before-1280.png) 23 fail, 32 warn | ![after](examples/admin-table/screenshots/after-1280.png) 0 fail, 0 warn across 6 states |
-| [Billing settings](examples/billing-settings) | ![before](examples/billing-settings/screenshots/before-1280.png) 14 fail, 22 warn | ![after](examples/billing-settings/screenshots/after-1280.png) 0 fail, 0 warn across 7 states |
+| [Billing settings](examples/billing-settings) | ![before](examples/billing-settings/screenshots/before-1280.png) 16 fail, 22 warn | ![after](examples/billing-settings/screenshots/after-1280.png) 0 fail, 0 warn across 7 states |
 | [Onboarding step](examples/onboarding-step) | ![before](examples/onboarding-step/screenshots/before-1280.png) 13 fail, 14 warn | ![after](examples/onboarding-step/screenshots/after-1280.png) 0 fail, 0 warn across 2 states |
 
 Phone width and states, from the same runs:
@@ -122,8 +122,10 @@ Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named af
 | `--states <file.json>` | states to load as well; `page.states.json` next to `page.html` is used automatically |
 | `--widths 375,1280` | viewport widths (default 375, 768, 1280) |
 | `--out <dir>` | output folder. app-taste never deletes or overwrites a file it didn't write; it refuses a non-empty folder it didn't create unless you pass `--force`, and even then only adds files next to yours |
-| `--any-state-url` | let a states file point outside the page's origin (for a local file, outside its folder). Off by default, so a states file in a repo you cloned can't screenshot `~/.ssh` |
-| `--no-sample` | measure every row of long tables and lists. By default lists over 100 rows are sampled (first 40, 10 spread through, last 10) and the report says so |
+| `--allow-host <hosts>` | comma-separated hosts the page may also load from, such as `cdn.tailwindcss.com,fonts.googleapis.com`. By default every request outside the page's folder (or, for a URL, its origin) is blocked, and the report lists what was blocked |
+| `--root <dir>` | for a file: the folder it may load files from, if it uses `../` paths (default: the page's own folder) |
+| `--any-state-url` | let a states file point outside the page's origin (for a local file, outside its folder) |
+| `--no-sample` | measure all rows of long tables and lists, still up to 20,000 elements. By default lists over 100 rows are sampled (first 40, 10 spread through, last 10) and the report says so |
 | `--strict` | anything not measured (sampled rows, text on images) becomes a FAIL instead of a WARN |
 | `--json` | print the full result as JSON |
 
@@ -133,22 +135,25 @@ Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named af
 
 **The skill** ([`skills/app-taste/SKILL.md`](skills/app-taste/SKILL.md)) is a short procedure, not a theme catalogue: name the job and the main object, pick a density and a type scale, set tokens, render from realistic data, use standard table, form and navigation patterns ([`references/patterns.md`](skills/app-taste/references/patterns.md)), build every state ([`references/states.md`](skills/app-taste/references/states.md)), cover keyboard and accessibility basics, avoid a named list of AI tells, then run the check and fix what it finds.
 
-**The checker** (`checks/`) opens the page with Playwright at 375, 768 and 1280px, plus every state listed in a states file (`page.states.json` next to `page.html` is picked up automatically). For each it takes a full-page screenshot and measures:
+**The checker** (`checks/`) opens the page with Playwright at 375, 768 and 1280px, plus every state listed in a states file (`page.states.json` next to `page.html` is picked up automatically). It waits for fonts, then finishes entrance animations and transitions and stops endless ones, so it measures the page at rest. For each it takes a full-page screenshot and measures:
+
+**What the page can load.** A local file isn't opened as `file://`, because a `file://` page can frame or redirect to any other file on your disk. Its folder is served to the browser at a made-up address (`http://app-taste.localhost`) straight from disk, and every request outside that folder, or outside a URL target's origin, is blocked at the browser's request level, including frames, redirects, fetches and WebSockets. Service workers are turned off. So a page or states file in a repo you cloned can't put `~/.ssh` into a screenshot. `--allow-host` and `--root` widen this when you need them.
 
 | Check | Level | What it measures |
 | --- | --- | --- |
-| contrast | fail | text against its real background, including translucent layers, gradient stops and `opacity` on any ancestor, against WCAG 2.2 AA (4.5:1, or 3:1 for large text), unrounded. Reads `oklch()`, `oklab()`, `lab()`, `lch()` and `color()` as Chrome paints them. Invisible text (`color: transparent`, skeleton placeholders) is exempt; gradient-filled text is a warning to check by eye |
+| contrast | fail | text against its real background, including translucent layers, gradient stops, `opacity` on any ancestor and the dark canvas of `color-scheme: dark`, against WCAG 2.2 AA (4.5:1, or 3:1 for large text), unrounded. Also placeholders, typed values and `<input type="submit">` labels. Reads `oklch()`, `oklab()`, `lab()`, `lch()` and `color()` as Chrome paints them. Invisible text (`color: transparent`, skeleton placeholders) is exempt; gradient-filled text is a warning to check by eye |
 | tap-target | fail | controls under 24x24px with neighbours too close (WCAG 2.2 SC 2.5.8), with its exceptions: inline links, equivalent links, unstyled native controls and focusable scroll regions aren't targets. A warning for controls under 44px on a phone |
-| text-clipped, text-spill | fail | text cut off by `overflow: hidden` without an ellipsis (including a link or span inside the clipping cell), or spilling out of its box |
+| text-clipped, text-spill | fail | text cut off by `overflow: hidden` without an ellipsis, including text nested inside the clipping box (a link in a table cell, a name next to an avatar in a flex row), or spilling out of its box. Text hidden entirely past the edge, like the next slide of a carousel, isn't counted |
 | horizontal-scroll, cut-off | fail | the page scrolling sideways, or content hidden past the right edge |
 | label, name, alt | fail | fields without a label (placeholder-only included), buttons without a name, images without alt |
-| focus | fail | presses Tab through the page and compares screenshots of each control, its label, parent and neighbours before and after focus. Flags anything where no pixels change (a transparent outline or a ring on an invisible input doesn't count) |
+| focus | fail | presses Tab through the page, into open shadow roots and same-origin frames, and compares screenshots of each control, its label, parent and neighbours with focus, without it and with it again. Flags anything where nothing changes and comes back (a transparent outline, a ring on an invisible input or a message a blur handler shows doesn't count) |
 | states | fail / warn | finds tables, lists and forms and requires empty, loading, error, one and many (and invalid for forms); fails a state that renders the same as the default |
 | long-text | warn | makes names, labels and cell values about three times longer and reports what newly breaks |
 | squeezed-text, truncated-no-title | warn | text that wraps every few letters, or is truncated with no way to read the rest |
 | spacing-scale, font-sizes, colour-count, accent-count | warn | spacing off a 4px grid, more than 6 font sizes, more than 2 typefaces, too many colours or hue families |
 | gradient, emoji-icon, shadow, centred, identical-cards, placeholder-data | warn | the common AI tells, measured from computed styles |
-| coverage | warn (fail with `--strict`) | what wasn't measured: sampled rows, elements past the first 20,000 |
+| coverage | warn (fail with `--strict`) | what wasn't measured: sampled rows, elements past the first 20,000, Tab stops inside a frame from another origin or a closed shadow root |
+| blocked | warn | requests the page made outside its folder or origin, which were blocked, with the flag that would allow them |
 
 Exit code is 0 with no fails, 1 with any fail, 2 if it couldn't run. All thresholds are in [`checks/rules.js`](checks/rules.js).
 
@@ -169,15 +174,17 @@ No text, themes or lint rules were copied from these projects.
 ## Limits
 
 - **Heuristics, not judgement.** The checks measure what can be measured. They can't tell whether the hierarchy is right, the copy is clear or the screen solves the task. That is why the skill tells the agent to open the screenshots.
-- **Contrast** is skipped for text over images (`url()` backgrounds); the report says how many were skipped. Text positioned over a sibling's background, rather than an ancestor's, is measured against the ancestor. Gradient-filled text (`background-clip: text`) gets a warning instead of a ratio. Wide-gamut colours are clipped to sRGB the way Chrome paints them on an sRGB screen, and checked against Chromium's own canvas in the tests.
+- **What the page can load.** Requests to other hosts are blocked unless you pass `--allow-host`, so a page that pulls CSS, fonts or scripts from a CDN looks unstyled until you allow those hosts; the `blocked` warning names them. For a URL target, redirects your own server sends for images and scripts are followed without a check (frames and the page itself are checked). The block is a browser-level request filter, not a sandbox: it stops a page from reading your files, not a malicious page from using Chromium bugs.
+- **Animations.** Finite CSS and Web Animations are jumped to their end and endless ones are stopped before measuring. A fade driven from JavaScript (`requestAnimationFrame`) is waited for, up to 2 seconds, and the report says if something was still changing.
+- **Contrast** is skipped for text over images (`url()` backgrounds); the report says how many were skipped. The selected option in a `<select>` isn't measured. Text positioned over a sibling's background, rather than an ancestor's, is measured against the ancestor. Gradient-filled text (`background-clip: text`) gets a warning instead of a ratio. Wide-gamut colours are clipped to sRGB the way Chrome paints them on an sRGB screen, and checked against Chromium's own canvas in the tests.
 - **States must be reachable by URL.** The checker can't log in or click through your app to reach a state. Expose states with a query parameter or dev fixtures and list them in a states file. State URLs must stay on the page's origin (or, for a file, in its folder) unless you pass `--any-state-url`. Data regions are found by element type (tables, lists of records, ARIA grids), so a grid of `<div>`s won't be detected as one.
-- **Very long pages.** Lists over 100 rows are sampled unless you pass `--no-sample`, at most 20,000 elements are measured, and screenshots are cut at 10,000px tall. The report says when any of these happened. On the build machine a 5,000-row table took 13 seconds at three widths, or 83 seconds with `--no-sample`.
-- **Focus** is checked at the widest width only, for up to 40 Tab stops. Click handlers added with `addEventListener` on a `<div>` aren't visible to it; only `cursor: pointer` on non-interactive elements is flagged.
+- **Very long pages.** Lists over 100 rows are sampled unless you pass `--no-sample`, at most 20,000 elements are measured, and screenshots are cut at 10,000px tall. The report says when any of these happened. Timing depends on the machine: on a 2-core cloud VM busy with other jobs (load average about 34), a 5,000-row table took 43 seconds at three widths, and 215 seconds with `--no-sample`.
+- **Focus** is checked at the widest width only, for up to 40 Tab stops; the report says when it stopped there. Inside a frame from another origin (a Stripe card field, for example) or a closed shadow root it can't see which control has focus, so those stops are reported as not checked. Click handlers added with `addEventListener` on a `<div>` aren't visible to it; only `cursor: pointer` on non-interactive elements is flagged.
 - **Opinionated thresholds:** a 4px spacing grid (2px steps up to 12px), at most 6 font sizes, 2 typefaces, 20 colours and 4 hue families. They suit most app screens but not every brand. The skill says "fix it or say why it stays" for warnings.
 - **The examples** were written by the builder (Claude). The "before" pages copy the common tells by hand, and lay them on thick (emoji in every heading, lorem ipsum, a gradient hero), rather than coming from a separate model run. So the before/after gap is bigger than you'd see against a typical model's output. They show what the checker catches, not how often models produce it.
-- **Formats.** The skill follows the [Agent Skills spec](https://agentskills.io/specification) and passes the reference validator (`skills-ref`). The plugin manifests pass `claude plugin validate`. Cursor's skills page (cursor.com/docs/context/skills) couldn't be fetched while building this, so the Cursor install path comes from the [`npx skills` agent table](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) and is untested.
+- **Formats.** The skill follows the [Agent Skills spec](https://agentskills.io/specification) and passes the reference validator (`skills-ref`). The plugin manifests pass `claude plugin validate`, with one warning: there is no plugin icon yet. Cursor's skills page (cursor.com/docs/context/skills) couldn't be fetched while building this, so the Cursor install path comes from the [`npx skills` agent table](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) and is untested.
 - **Node 22+.** CI runs Node 22 and 24 on Linux and macOS; Windows is untested.
-- **No network calls** apart from loading the page you point it at (and whatever that page loads). No telemetry.
+- **No network calls** apart from loading the page you point it at, and any hosts you allow for it. No telemetry.
 
 ## Licence
 
