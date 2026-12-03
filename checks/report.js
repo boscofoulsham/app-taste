@@ -77,6 +77,17 @@ export function formatReport(result, { cwd = process.cwd() } = {}) {
   if (cut.length) {
     notes.push(`note: the page is ${cut[0].height.toLocaleString('en-US')}px tall; screenshots stop at 10,000px (${cut.map((c) => c.name).slice(0, 3).join(', ')}${cut.length > 3 ? ', ...' : ''}). The checks measure the live page, not the screenshot.`);
   }
+  const walk = result.coverage && result.coverage.focus;
+  if (walk && walk.ended === 'limit' && !result.strict) {
+    notes.push(`note: the Tab walk checked the first ${walk.stops} stops for a focus style and stopped there; controls after them were not checked.`);
+  }
+  const anim = result.animations;
+  if (anim && anim.stopped) {
+    notes.push(`note: ${anim.stopped} endless animation(s) (spinners, pulses) were stopped so the page could be measured at rest.`);
+  }
+  if (anim && anim.still) {
+    notes.push('note: something on the page was still fading after 2 seconds, so some contrast results may change between runs.');
+  }
   if (notes.length) lines.push('', ...notes);
   lines.push('');
   if (fails.length || warns.length) {

@@ -24,8 +24,14 @@ Check options:
                          create. It still never deletes or overwrites a file it didn't write.
   --any-state-url        let the states file point outside the page's origin (or, for a
                          file, outside its folder). Off by default.
-  --no-sample            measure every row of long tables and lists (default: first 40,
-                         10 through the middle and last 10 of any list over 100 rows)
+  --root <dir>           for a file: the folder the page may load files from (default: the
+                         page's own folder). Nothing outside it is served.
+  --allow-host <hosts>   comma-separated hosts the page may also load from, e.g.
+                         cdn.tailwindcss.com,fonts.googleapis.com. By default every request
+                         outside the page's folder (or origin) is blocked and reported.
+  --no-sample            measure all rows of long tables and lists, up to 20,000 elements
+                         (default: first 40, 10 through the middle and last 10 of any list
+                         over 100 rows)
   --strict               anything not measured (sampled rows, contrast on images) is a FAIL
   --wait <ms>            extra wait after load (default 150)
   --wait-for <selector>  wait for this selector before measuring
@@ -53,6 +59,8 @@ function parseArgs(argv) {
     } else if (a === '--out') args.out = val();
     else if (a === '--force') args.force = true;
     else if (a === '--any-state-url') args.anyStateUrl = true;
+    else if (a === '--root') args.root = val();
+    else if (a === '--allow-host') args.allowHosts = [...(args.allowHosts || []), ...val().split(',').map((h) => h.trim()).filter(Boolean)];
     else if (a === '--no-sample') args.sample = false;
     else if (a === '--strict') args.strict = true;
     else if (a === '--wait') {
@@ -96,8 +104,12 @@ async function main() {
   try {
     const result = await runCheck(target, args);
     if (result.out) {
-      result.out.write('report.json', JSON.stringify(result, null, 2) + '\n');
-      result.out.write('report.md', formatReport(result) + '\n');
+      try {
+        result.out.write('report.json', JSON.stringify(result, null, 2) + '\n');
+        result.out.write('report.md', formatReport(result) + '\n');
+      } finally {
+        result.out.release();
+      }
     }
     if (args.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(formatReport(result) + '\n');

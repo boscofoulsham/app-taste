@@ -85,3 +85,21 @@ export function changedPixels(a, b, minDelta = 8) {
   }
   return n;
 }
+
+/**
+ * Pixels that changed when focus left (a -> b) and came back when focus returned (c ~ a).
+ * A focus style does both. What a blur handler draws, such as a validation message, stays
+ * after focus comes back, so it is not counted. Without `c` this is changedPixels(a, b).
+ */
+export function focusPixels(a, b, c, minDelta = 8) {
+  if (!c) return changedPixels(a, b, minDelta);
+  const A = decodePng(a);
+  const B = decodePng(b);
+  const C = decodePng(c);
+  if (A.width !== B.width || A.height !== B.height || A.width !== C.width || A.height !== C.height) return changedPixels(a, b, minDelta);
+  const differs = (X, Y, i) => Math.abs(X.data[i] - Y.data[i]) >= minDelta ||
+    Math.abs(X.data[i + 1] - Y.data[i + 1]) >= minDelta || Math.abs(X.data[i + 2] - Y.data[i + 2]) >= minDelta;
+  let n = 0;
+  for (let i = 0; i < A.data.length; i += 4) if (differs(A, B, i) && !differs(A, C, i)) n++;
+  return n;
+}

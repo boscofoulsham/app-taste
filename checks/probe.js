@@ -247,6 +247,7 @@ export function probe(options) {
       overCap,
     },
     texts: [],
+    controlTexts: [],
     clipBoxes: [],
     targets: [],
     unnamedControls: [],
@@ -291,31 +292,103 @@ export function probe(options) {
     return false;
   }
 
+  // The colour Chrome paints behind everything when html and body set no background. It is
+  // white, except under `color-scheme: dark` (on the root or in a <meta name="color-scheme">).
+  out.canvas = 'rgb(255, 255, 255)';
+  try {
+    const c = document.createElement('div');
+    c.setAttribute('style', 'position:absolute;width:0;height:0;background-color:Canvas');
+    doc.appendChild(c);
+    out.canvas = getComputedStyle(c).backgroundColor || out.canvas;
+    c.remove();
+  } catch { /* keep white */ }
+
+  const clipsOf = (s) => ({
+    x: s.overflowX === 'hidden' || s.overflowX === 'clip',
+    y: s.overflowY === 'hidden' || s.overflowY === 'clip',
+  });
+  const visSet = new Set(vis);
+
+  /**
+   * Text cut off by a clipping box it is nested in, whatever sits between them (inline
+   * links, a flex row with an avatar, a block wrapper): <td style="overflow:hidden"><div
+   * style="display:flex"><img><a>Long name</a></div></td>. Range rects are laid out but not
+   * clipped, so a line that starts inside the box and runs past its edge is visibly cut. Text
+   * entirely outside the box (the next slide of a carousel) is hidden on purpose, not cut.
+   */
+  function clipBoxFor(el, s) {
+    const c = clipsOf(s);
+    if ((!c.x && !c.y) || /^inline/.test(s.display) || s.display === 'contents' || isScreenReaderOnly(el)) return null;
+    const r = el.getBoundingClientRect();
+    const left = r.left + el.clientLeft;
+    const top = r.top + el.clientTop;
+    const right = left + el.clientWidth;
+    const bottom = top + el.clientHeight;
+    const clamp = s.webkitLineClamp && s.webkitLineClamp !== 'none';
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let cutX = false;
+    let cutY = false;
+    let inlineOnly = true;
+    let maxRight = right;
+    let maxBottom = bottom;
+    let seen = 0;
+    const range = document.createRange();
+    for (let n = walker.nextNode(); n && seen < 200 && !(cutX && cutY); n = walker.nextNode()) {
+      const p = n.parentElement;
+      if (p === el || !n.nodeValue.trim() || !visSet.has(p)) continue;
+      // A nearer clipping box between the text and this one owns that text.
+      let between = false;
+      let inl = true;
+      for (let a = p; a && a !== el; a = a.parentElement) {
+        const as = cs(a);
+        const ac = clipsOf(as);
+        if ((ac.x || ac.y) && !/^inline/.test(as.display)) { between = true; break; }
+        if (!/^inline/.test(as.display)) inl = false;
+      }
+      if (between) continue;
+      seen++;
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        if (q.width < 1 || q.height < 1) continue;
+        const vertIn = q.bottom > top + 1 && q.top < bottom - 1;
+        if (c.x && vertIn && q.left < right - 1 && q.right > right + 1) {
+          cutX = true;
+          if (!inl) inlineOnly = false;
+          maxRight = Math.max(maxRight, q.right);
+        }
+        if (c.y && !clamp && q.left < right - 1 && q.right > left + 1 && q.top < bottom - 1 && q.bottom > bottom + 1) {
+          cutY = true;
+          maxBottom = Math.max(maxBottom, q.bottom);
+        }
+      }
+    }
+    range.detach();
+    if (!cutX && !cutY) return null;
+    const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    // text-overflow: ellipsis only draws an ellipsis for text in the box's own line boxes.
+    const o = overflowOf(el, s);
+    o.textOverflow = cutX && inlineOnly ? s.textOverflow : 'clip';
+    o.sw = cutX ? Math.max(o.sw, Math.ceil(maxRight - left), o.cw + 2) : Math.min(o.sw, o.cw);
+    o.sh = cutY ? Math.max(o.sh, Math.ceil(maxBottom - top), o.ch + 2) : Math.min(o.sh, o.ch);
+    return {
+      sel: sel(el), tag: el.tagName.toLowerCase(), text: txt.slice(0, 60), chars: 0, display: s.display,
+      textShare: 1, hasTitle: hasTitleFor(el), fontSize: parseFloat(s.fontSize),
+      box: { w: Math.round(r.width), h: Math.round(r.height) }, overflow: o,
+    };
+  }
+
   // ---- text elements: contrast, sizes, alignment, overflow ----
   for (const el of vis) {
     const t = directText(el);
     const s = cs(el);
-    if (!t) {
-      // A clipping box whose text sits in inline children, e.g. <td style="overflow:hidden"><a>Long name</a></td>.
-      const ox = s.overflowX;
-      const oy = s.overflowY;
-      const clips = ox === 'hidden' || ox === 'clip' || oy === 'hidden' || oy === 'clip';
-      if (!clips || /^inline/.test(s.display)) continue;
-      const desc = el.getElementsByTagName('*');
-      if (!desc.length || desc.length > 6) continue;
-      let inlineOnly = true;
-      for (const d of desc) if (!/^inline/.test(cs(d).display) && d.tagName !== 'BR') { inlineOnly = false; break; }
-      if (!inlineOnly) continue;
-      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!txt) continue;
-      const r = el.getBoundingClientRect();
-      out.clipBoxes.push({
-        sel: sel(el), tag: el.tagName.toLowerCase(), text: txt.slice(0, 60), chars: 0, display: s.display,
-        textShare: 1, hasTitle: hasTitleFor(el), fontSize: parseFloat(s.fontSize),
-        box: { w: Math.round(r.width), h: Math.round(r.height) }, overflow: overflowOf(el, s),
-      });
-      continue;
+    // Text of its own is judged below (checkOverflow skips it when most of the text is in
+    // children); otherwise look for nested text this box cuts.
+    const ownShare = t ? t.length / Math.max(1, (el.textContent || '').replace(/\s+/g, ' ').trim().length) : 0;
+    if (el !== document.body && ownShare < 0.5) {
+      const cb = clipBoxFor(el, s);
+      if (cb) out.clipBoxes.push(cb);
     }
+    if (!t) continue;
     if (isScreenReaderOnly(el)) continue;
     const fontSize = parseFloat(s.fontSize);
     const bg = bgStack(el);
@@ -346,6 +419,36 @@ export function probe(options) {
     out.colors.text[s.color] = (out.colors.text[s.color] || 0) + 1;
     const fam = (s.fontFamily.split(',')[0] || '').replace(/["']/g, '').trim().toLowerCase();
     if (fam) out.fontFamilies[fam] = (out.fontFamilies[fam] || 0) + 1;
+  }
+
+  // ---- text drawn by form controls: placeholders, typed values, input buttons ----
+  // These have no text node, so the loop above can't see them. Measured for contrast only.
+  const TYPED = /^(text|email|search|url|tel|password|number|date|time|datetime-local|month|week)$/;
+  for (const el of vis) {
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') continue;
+    const type = el.tagName === 'TEXTAREA' ? 'textarea' : (el.getAttribute('type') || 'text').toLowerCase();
+    const s = cs(el);
+    let text = '';
+    let ts = s;
+    let where = sel(el);
+    if (['submit', 'button', 'reset'].includes(type)) {
+      text = el.value || '';
+    } else if (type === 'textarea' || TYPED.test(type)) {
+      if (el.value) text = type === 'password' ? '' : el.value;
+      else if (el.placeholder) {
+        text = el.placeholder;
+        ts = getComputedStyle(el, '::placeholder');
+        where += '::placeholder';
+      }
+    }
+    text = text.replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    out.controlTexts.push({
+      sel: where, tag: el.tagName.toLowerCase(), text: text.slice(0, 60), chars: text.length,
+      color: ts.color, ink: ts.webkitTextFillColor || ts.color, stack: bgStack(el).stack, fill: null,
+      skeleton: inSkeleton(el), fontSize: parseFloat(ts.fontSize) || parseFloat(s.fontSize),
+      fontWeight: ts.fontWeight || s.fontWeight, disabled: isDisabled(el),
+    });
   }
 
   // ---- colours, spacing, gradients, shadows, pointer cursor ----
@@ -595,7 +698,16 @@ export function probe(options) {
     if (allLinks) continue;
     // A list of plain sentences (plan features, steps, tips) is static copy, not loaded records.
     // Records have structure: several parts, a link, a control, a time or a picture.
-    const structured = (i) => i.children.length >= 2 || !!i.querySelector('a[href],button,input,select,time,img,svg,[role="button"]');
+    // A small decorative icon (a tick before each plan feature) doesn't make an item a record.
+    const isIcon = (c) => {
+      const r = c.getBoundingClientRect();
+      if (r.width > 24 || r.height > 24) return false;
+      if (c.matches('svg,i,img[alt=""],[aria-hidden="true"]')) return true;
+      return c.children.length === 1 && c.firstElementChild.matches('svg,img') && !(c.textContent || '').trim();
+    };
+    const structured = (i) => !!i.querySelector('a[href],button,input,select,time,[role="button"]') ||
+      Array.from(i.children).filter((c) => !isIcon(c)).length >= 2 ||
+      Array.from(i.querySelectorAll('img,svg')).some((m) => !isIcon(m) && !(m.parentElement && m.parentElement !== i && isIcon(m.parentElement)));
     if (l.getAttribute('role') !== 'feed' && !items.some(structured)) continue;
     out.dataRegions.push({ sel: sel(l), kind: 'list', rows: items.length });
   }
@@ -667,21 +779,115 @@ export function contentFingerprint() {
 }
 
 /**
- * Focus check, step 1. Called right after a real Tab key press. Marks the focused
- * element, works out the box around it where a focus indicator could be drawn (the
- * element, its labels, its parent and its neighbours, so Tailwind `peer-focus`,
- * `focus-within` and a ring on a hidden input's label all count), and records the
- * computed styles of all of those as a fallback for when the box is off screen.
- * run.js then screenshots the box, calls focusBlur, screenshots it again and compares.
+ * Bring the page to rest before measuring: finite CSS animations, transitions and Web
+ * Animations are jumped to their end (an entrance fade measured mid-way gives a wrong,
+ * different contrast ratio on every run), and infinite ones (spinners, skeleton pulses) are
+ * cancelled back to the element's own style. Then, if anything is still part-transparent,
+ * wait (up to capMs) until opacities stop changing, for fades driven from JavaScript.
+ * Returns what it did, for the report.
+ * Web Animations API: https://www.w3.org/TR/web-animations-1/#the-animation-interface
+ */
+export async function finishAnimations(capMs) {
+  const cap = capMs || 2000;
+  const t0 = performance.now();
+  const done = { finished: 0, stopped: 0, waitedMs: 0, still: false };
+  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fades = () => {
+    let sig = '';
+    let n = 0;
+    for (const el of document.getElementsByTagName('*')) {
+      if (++n > 6000) break;
+      const o = getComputedStyle(el).opacity;
+      if (o !== '1') sig += n + ':' + o + ';';
+    }
+    return sig;
+  };
+  for (let round = 0; round < 8; round++) {
+    const list = document.getAnimations ? document.getAnimations() : [];
+    let touched = 0;
+    for (const a of list) {
+      if (a.playState !== 'running' && a.playState !== 'paused') continue;
+      let end = Infinity;
+      try { end = a.effect ? a.effect.getComputedTiming().endTime : Infinity; } catch { /* treat as infinite */ }
+      try {
+        if (Number.isFinite(end)) { a.finish(); done.finished++; } else { a.cancel(); done.stopped++; }
+        touched++;
+      } catch { /* e.g. a zero playback rate */ }
+    }
+    await frame();
+    if (!touched) break;
+  }
+  // Fades driven by requestAnimationFrame don't show up in getAnimations().
+  let before = fades();
+  while (before && performance.now() - t0 < cap) {
+    await sleep(100);
+    const now = fades();
+    if (now === before) break;
+    before = now;
+    if (performance.now() - t0 >= cap) done.still = true;
+  }
+  done.waitedMs = Math.round(performance.now() - t0);
+  return done;
+}
+
+/**
+ * Focus check, step 1. Called right after a real Tab key press. Finds the element that
+ * really has focus (through open shadow roots and same-origin iframes), marks it, works out
+ * the box around it where a focus indicator could be drawn (the element, its labels, its
+ * parent and its neighbours, so Tailwind `peer-focus`, `focus-within` and a ring on a
+ * hidden input's label all count), and records the computed styles of all of those as a
+ * fallback for when the box is off screen. run.js then screenshots the box, calls
+ * focusBlur, screenshots it again and compares.
+ * Returns null when focus has left the page, { wrapped } when Tab came back round, and
+ * { frame } when focus is inside a frame from another origin, which can't be looked into.
  */
 export function focusPrepare() {
-  const el = document.activeElement;
+  let el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) return null;
+  // Descend to the deepest focused element, adding up frame offsets on the way.
+  let ox = 0;
+  let oy = 0;
+  let crossFrame = null;
+  for (let guard = 0; guard < 20; guard++) {
+    if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      let inner = null;
+      try { inner = el.contentDocument; } catch { inner = null; }
+      const a = inner && inner.activeElement;
+      if (!a || a === inner.body || a === inner.documentElement) {
+        crossFrame = el;
+        break;
+      }
+      const fr = el.getBoundingClientRect();
+      const fs = getComputedStyle(el);
+      ox += fr.left + el.clientLeft + parseFloat(fs.paddingLeft || '0');
+      oy += fr.top + el.clientTop + parseFloat(fs.paddingTop || '0');
+      el = a;
+      continue;
+    }
+    break;
+  }
+  const last = window.__appTasteLast;
+  window.__appTasteLast = el;
   // Mark each element we visit so we know when Tab has wrapped around, even if
   // two elements look the same (e.g. two unlabelled inputs).
-  if (el.hasAttribute('data-app-taste-focus')) return { wrapped: true };
+  const opaqueName = () => {
+    const t = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name') || (el.id ? '#' + el.id : '') || '';
+    return el.tagName.toLowerCase() + (t ? ' "' + t.slice(0, 40) + '"' : '');
+  };
+  if (el.hasAttribute('data-app-taste-focus')) {
+    // Tab moved, but the same element still has focus: focus is moving between controls
+    // inside something we can't see into (a frame from another origin, a closed shadow root).
+    if (last === el) return { frame: true, again: true, kind: crossFrame ? 'frame' : 'shadow', sel: opaqueName() };
+    return { wrapped: true };
+  }
   el.setAttribute('data-app-taste-focus', '');
-  el.setAttribute('data-app-taste-current', '');
+  if (crossFrame) return { frame: true, kind: 'frame', sel: opaqueName() };
+  // A custom element that isn't in the Tab order itself but has focus: the focus is inside
+  // its closed shadow root, where it can't be blurred or looked at.
+  if (el.tagName.includes('-') && !el.shadowRoot && el.tabIndex < 0) return { frame: true, kind: 'shadow', sel: opaqueName() };
+  window.__appTasteCurrent = el;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
 
@@ -699,19 +905,23 @@ export function focusPrepare() {
     }
     return 1;
   }
-  const rect = (n) => n.getBoundingClientRect();
+  const rect = (n) => {
+    const r = n.getBoundingClientRect();
+    return { left: r.left + ox, top: r.top + oy, right: r.right + ox, bottom: r.bottom + oy, width: r.width, height: r.height };
+  };
+  const gcs = (n, pseudo) => (n.ownerDocument.defaultView || window).getComputedStyle(n, pseudo || null);
   const tiny = (r) => r.width <= 2 && r.height <= 2;
   function seen(node) {
     // Effectively invisible: faded out, or a 1px sr-only box.
     for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
-      if (parseFloat(getComputedStyle(cur).opacity) === 0) return false;
+      if (parseFloat(gcs(cur).opacity) === 0) return false;
     }
     return !tiny(rect(node));
   }
   // Only what can be seen counts: a transparent outline or shadow draws nothing.
   function snap(node, pseudo) {
     if (!node || node.nodeType !== 1) return '';
-    const s = getComputedStyle(node, pseudo || null);
+    const s = gcs(node, pseudo);
     if (pseudo && (s.content === 'none' || s.content === 'normal')) return '';
     const outline = s.outlineStyle === 'none' || parseFloat(s.outlineWidth) === 0 || alphaOf(s.outlineColor) === 0
       ? 'none' : [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join(' ');
@@ -727,9 +937,11 @@ export function focusPrepare() {
   const add = (n) => { if (n && n.nodeType === 1 && !around.includes(n)) around.push(n); };
   add(el);
   if (el.labels) for (const l of el.labels) add(l);
-  const parent = el.parentElement;
+  // In a shadow root the top-level children have no parentElement; the host plays that part.
+  const root = el.getRootNode ? el.getRootNode() : null;
+  const parent = el.parentElement || (root && root.host) || null;
   const small = (n) => { const r = rect(n); return r.width * r.height <= (vw * vh) / 2; };
-  if (parent && parent !== document.body && small(parent)) add(parent);
+  if (parent && parent !== el.ownerDocument.body && parent !== document.body && small(parent)) add(parent);
   for (const sib of [el.previousElementSibling, el.nextElementSibling]) if (sib && small(sib)) add(sib);
 
   const parts = around.map((n) => (n === el && !seen(el) ? '' : snap(n) + '/' + snap(n, '::before') + '/' + snap(n, '::after')));
@@ -773,22 +985,32 @@ export function focusPrepare() {
 
 /** Focus check, step 2: blur the element and return the same style snapshot unfocused. */
 export function focusBlur() {
-  const el = document.querySelector('[data-app-taste-current]');
+  const el = window.__appTasteCurrent;
   if (!el) return '';
   el.blur();
   return window.__appTasteSnap ? window.__appTasteSnap() : '';
 }
 
-/** Focus check, step 3: put focus back so the next Tab continues from the same place, and undo our marks. */
+/**
+ * Focus check, step 3: put focus back, so the next Tab continues from the same place and
+ * run.js can take a third screenshot. A focus style comes back with focus; what a blur
+ * handler drew (a validation message) stays, so it isn't mistaken for a focus style.
+ */
 export function focusRestore() {
-  const el = document.querySelector('[data-app-taste-current]');
+  const el = window.__appTasteCurrent;
   if (!el) return;
-  el.removeAttribute('data-app-taste-current');
+  try { el.focus({ preventScroll: true, focusVisible: true }); } catch { el.focus(); }
+}
+
+/** Focus check, step 4: undo our marks. */
+export function focusDone() {
+  const el = window.__appTasteCurrent;
+  if (!el) return;
   if (el.hasAttribute('data-app-taste-style')) {
     const v = el.getAttribute('data-app-taste-style');
     if (v === '\u0000') el.removeAttribute('style'); else el.setAttribute('style', v);
     el.removeAttribute('data-app-taste-style');
   }
-  el.focus({ preventScroll: true });
+  delete window.__appTasteCurrent;
   delete window.__appTasteSnap;
 }

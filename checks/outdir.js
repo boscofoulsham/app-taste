@@ -4,8 +4,12 @@
 // there and still unchanged. --force lets it write into a non-empty folder it didn't create,
 // but even then it refuses to replace any file that is already there.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync,
+} from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 export const MANIFEST = '.app-taste-output';
 
@@ -110,4 +114,69 @@ export function prepareOutDir(outDir, { force = false, planned = [] } = {}) {
   const out = new OutDir(outDir, manifest);
   out.save();
   return out;
+}
+
+/**
+ * One run at a time per output folder. Two runs on the same page at once would each see the
+ * other's screenshots as files "app-taste didn't write". The lock lives in the system temp
+ * folder, not in the output folder, so it never sits next to the user's files. A lock left by
+ * a run that died (its process is gone) is taken over.
+ */
+const held = new Set();
+let exitHook = false;
+
+export function lockPath(outDir) {
+  const key = createHash('sha256').update(resolve(outDir)).digest('hex').slice(0, 32);
+  return join(tmpdir(), 'app-taste-locks', key + '.lock');
+}
+
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return true;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+export async function lockOutDir(outDir, { timeoutMs = 10 * 60 * 1000, onWait } = {}) {
+  const p = lockPath(outDir);
+  mkdirSync(join(p, '..'), { recursive: true });
+  const started = Date.now();
+  let told = false;
+  const token = randomUUID();
+  for (;;) {
+    try {
+      const fd = openSync(p, 'wx');
+      writeSync(fd, JSON.stringify({ pid: process.pid, token, dir: resolve(outDir), at: new Date().toISOString() }));
+      closeSync(fd);
+      held.add(p);
+      if (!exitHook) {
+        exitHook = true;
+        process.on('exit', () => { for (const h of held) { try { unlinkSync(h); } catch { /* gone */ } } });
+      }
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held.delete(p);
+        // Only remove it if it is still ours (another in-process run may have taken it over).
+        try { if (JSON.parse(readFileSync(p, 'utf8')).token === token) unlinkSync(p); } catch { /* gone */ }
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    let owner = null;
+    try { owner = JSON.parse(readFileSync(p, 'utf8')); } catch { /* being written, or not ours */ }
+    // Same process (an earlier in-process run that wasn't released) or a dead process: take over.
+    let stale = false;
+    if (!owner) { try { stale = Date.now() - statSync(p).mtimeMs > 10000; } catch { stale = true; } }
+    if (stale || (owner && (owner.pid === process.pid || !alive(owner.pid)))) {
+      try { unlinkSync(p); } catch { /* someone else took it */ }
+      held.delete(p);
+      continue;
+    }
+    if (Date.now() - started > timeoutMs) {
+      throw new OutDirError(`another app-taste run${owner ? ` (process ${owner.pid})` : ''} is writing to ${outDir}. Wait for it to finish, or pick another --out folder.`);
+    }
+    if (!told && onWait) { told = true; onWait(owner); }
+    await new Promise((r) => setTimeout(r, 250));
+  }
 }

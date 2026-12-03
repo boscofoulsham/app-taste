@@ -5,13 +5,16 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { probe, lengthenText, contentFingerprint, focusPrepare, focusBlur, focusRestore } from './probe.js';
+import {
+  probe, lengthenText, contentFingerprint, focusPrepare, focusBlur, focusRestore, focusDone, finishAnimations,
+} from './probe.js';
 import {
   evaluateSnapshot, checkFocus, checkStates, checkOverflow, checkHorizontal, newFindings, checkCoverage,
 } from './rules.js';
 import { launchBrowser } from './browser.js';
-import { prepareOutDir as prepare, OutDirError, MANIFEST } from './outdir.js';
-import { changedPixels } from './png.js';
+import { prepareOutDir as prepare, OutDirError, MANIFEST, lockOutDir } from './outdir.js';
+import { focusPixels } from './png.js';
+import { Guard, blockedSummary } from './guard.js';
 
 export class UsageError extends Error {}
 export { OutDirError };
@@ -90,12 +93,12 @@ export function loadStates(statesPath, resolved) {
  * up automatically from a repo you just cloned, so it must not be able to point the
  * browser at ~/.ssh or a cloud metadata address and save a screenshot of it.
  */
-export function stateUrlAllowed(url, baseUrl) {
+export function stateUrlAllowed(url, baseUrl, rootDir = null) {
   const u = new URL(url);
   const b = new URL(baseUrl);
   if (b.protocol === 'file:') {
     if (u.protocol !== 'file:' || (u.host && u.host !== b.host)) return false;
-    const folder = dirname(fileURLToPath(b));
+    const folder = rootDir || dirname(fileURLToPath(b));
     let p = fileURLToPath(u);
     let root = folder;
     try { root = realpathSync(folder); } catch { /* keep */ }
@@ -106,7 +109,7 @@ export function stateUrlAllowed(url, baseUrl) {
   return u.origin === b.origin;
 }
 
-export function stateUrls(manifest, baseUrl, { anyUrl = false } = {}) {
+export function stateUrls(manifest, baseUrl, { anyUrl = false, root = null } = {}) {
   const list = [{ name: 'default', url: baseUrl }];
   if (!manifest) return list;
   for (const [name, v] of Object.entries(manifest.states)) {
@@ -118,8 +121,8 @@ export function stateUrls(manifest, baseUrl, { anyUrl = false } = {}) {
     } catch {
       throw new UsageError(`states file: state "${name}" has a URL that can't be read: ${rel}`);
     }
-    if (!anyUrl && !stateUrlAllowed(url, baseUrl)) {
-      const where = new URL(baseUrl).protocol === 'file:' ? "the page's own folder" : `the page's origin (${new URL(baseUrl).origin})`;
+    if (!anyUrl && !stateUrlAllowed(url, baseUrl, root)) {
+      const where = new URL(baseUrl).protocol === 'file:' ? (root ? `the --root folder (${root})` : "the page's own folder") : `the page's origin (${new URL(baseUrl).origin})`;
       throw new UsageError(`states file: state "${name}" points at ${url}, outside ${where}. Pass --any-state-url if you trust this states file.`);
     }
     list.push({ name, url });
@@ -139,37 +142,71 @@ async function settle(page, waitMs, waitFor) {
   try { await page.evaluate(() => (document.fonts ? document.fonts.ready.then(() => true) : true)); } catch { /* ignore */ }
   if (waitFor) await page.waitForSelector(waitFor, { timeout: 15000 });
   if (waitMs) await page.waitForTimeout(waitMs);
+  return rest(page);
 }
+
+/** Finish entrance animations and transitions so contrast is measured at rest. See probe.js. */
+async function rest(page) {
+  try { return await page.evaluate(finishAnimations, 2000); } catch { return null; }
+}
+
+// Tab presses the walk may spend in total, including those inside frames it can't look into.
+const MAX_PRESSES = 120;
 
 /**
  * Press Tab up to maxTabs times. For each stop, screenshot the box around the focused
- * element, blur it, screenshot again and count the pixels that changed. Nothing changed
- * means no visible focus indicator, wherever it is drawn (the element, its label, a
- * sibling, its parent). When the box is off screen, fall back to comparing computed styles.
+ * element, blur it, screenshot again, focus it again and screenshot a third time. Pixels that
+ * changed on blur and came back on focus are the focus indicator, wherever it is drawn (the
+ * element, its label, a sibling, its parent); nothing like that means no visible focus
+ * indicator. When the box is off screen, fall back to comparing computed styles.
+ * The walk goes into open shadow roots and same-origin frames. Frames from another origin
+ * can't be looked into: their Tab stops are counted and reported as not checked.
+ * Returns { results, walk: { stops, ended, frames, error } }.
  */
 async function focusWalk(page, maxTabs = 40) {
   const results = [];
+  const frames = new Map();
+  const walk = { stops: 0, ended: 'left the page', frames: [], error: null };
   const shot = (clip) => page.screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css' });
-  for (let i = 0; i < maxTabs; i++) {
-    await page.keyboard.press('Tab');
-    const info = await page.evaluate(focusPrepare);
-    if (!info || info.wrapped) break;
-    let pixels = null;
-    let plainStyles = '';
-    try {
-      const a = info.region ? await shot(info.region) : null;
-      plainStyles = await page.evaluate(focusBlur);
-      const b = info.region ? await shot(info.region) : null;
-      if (a && b) pixels = changedPixels(a, b);
-    } catch {
-      pixels = null; // fall back to styles
-    } finally {
-      await page.evaluate(focusRestore);
+  try {
+    for (let presses = 0; ; presses++) {
+      if (results.length >= maxTabs) { walk.ended = 'limit'; break; }
+      if (presses >= MAX_PRESSES) { walk.ended = 'limit'; break; }
+      await page.keyboard.press('Tab');
+      const info = await page.evaluate(focusPrepare);
+      if (!info) { walk.ended = 'left the page'; break; }
+      if (info.wrapped) { walk.ended = 'wrapped'; break; }
+      if (info.frame) {
+        const f = frames.get(info.sel) || { sel: info.sel, kind: info.kind, presses: 0 };
+        f.presses++;
+        frames.set(info.sel, f);
+        continue;
+      }
+      let pixels = null;
+      let plainStyles = '';
+      try {
+        const a = info.region ? await shot(info.region) : null;
+        plainStyles = await page.evaluate(focusBlur);
+        const b = info.region ? await shot(info.region) : null;
+        await page.evaluate(focusRestore);
+        const c = info.region ? await shot(info.region) : null;
+        if (a && b) pixels = focusPixels(a, b, c);
+      } catch {
+        pixels = null; // fall back to styles
+      } finally {
+        await page.evaluate(focusRestore);
+        await page.evaluate(focusDone);
+      }
+      const changed = pixels === null ? info.styles !== plainStyles : pixels >= MIN_FOCUS_PIXELS;
+      results.push({ sel: info.sel, changed, pixels, method: pixels === null ? 'styles' : 'pixels' });
     }
-    const changed = pixels === null ? info.styles !== plainStyles : pixels >= MIN_FOCUS_PIXELS;
-    results.push({ sel: info.sel, changed, pixels, method: pixels === null ? 'styles' : 'pixels' });
+  } catch (e) {
+    walk.ended = 'error';
+    walk.error = String(e.message || e).split('\n')[0].slice(0, 120);
   }
-  return results;
+  walk.stops = results.length;
+  walk.frames = [...frames.values()];
+  return { results, walk };
 }
 
 /** Screenshot the whole page, cut at MAX_SHOT_HEIGHT. Returns { buf, cut } or { error }. */
@@ -179,54 +216,104 @@ async function pageShot(page) {
       w: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
       h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0),
     }));
+    const o = { fullPage: true, animations: 'disabled', timeout: 60000 };
     if (size.h > MAX_SHOT_HEIGHT) {
-      const buf = await page.screenshot({ fullPage: true, clip: { x: 0, y: 0, width: size.w, height: MAX_SHOT_HEIGHT }, timeout: 60000 });
+      const buf = await page.screenshot({ ...o, clip: { x: 0, y: 0, width: size.w, height: MAX_SHOT_HEIGHT } });
       return { buf, cut: size.h };
     }
-    return { buf: await page.screenshot({ fullPage: true, timeout: 60000 }), cut: 0 };
+    return { buf: await page.screenshot(o), cut: 0 };
   } catch (e) {
     return { error: String(e.message || e).split('\n')[0] };
   }
 }
 
+const CHROMIUM_FILE_BLOCK = /Not allowed to load local resource: (\S+)/;
+
 /**
  * Run every check. Returns a plain object (also written as report.json).
  * opts: { states, widths, out, force, wait, waitFor, screenshots, stress, browser, cwd,
- *         anyStateUrl, sample, strict }
+ *         anyStateUrl, allowHosts, root, sample, strict }
+ * When screenshots are on, the output folder stays locked until result.out.release() (the
+ * CLI calls it after writing the report) or the process exits.
  */
 export async function runCheck(target, opts = {}) {
   const cwd = opts.cwd || process.cwd();
   const resolved = resolveTarget(target, cwd);
+  let rootDir = null;
+  if (opts.root) {
+    if (!resolved.file) throw new UsageError('--root only applies to a file target');
+    rootDir = resolve(cwd, opts.root);
+    if (!existsSync(rootDir) || !statSync(rootDir).isDirectory()) throw new UsageError(`--root ${opts.root} is not a folder`);
+    rootDir = realpathSync(rootDir);
+    if (!existsSync(resolved.file)) throw new UsageError(`not found: ${target}`);
+    const rel = relative(rootDir, realpathSync(resolved.file));
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new UsageError(`--root ${opts.root} doesn't contain ${target}`);
+  } else if (resolved.file) {
+    if (!existsSync(resolved.file)) throw new UsageError(`not found: ${target}`);
+    rootDir = realpathSync(dirname(resolved.file));
+  }
   const { manifest, path: statesPath } = loadStates(opts.states ? resolve(cwd, opts.states) : null, resolved);
   const widths = (opts.widths && opts.widths.length ? opts.widths : DEFAULT_WIDTHS).slice().sort((a, b) => a - b);
   const screenshots = opts.screenshots !== false;
   const stress = opts.stress !== false;
-  const states = stateUrls(manifest, resolved.url, { anyUrl: !!opts.anyStateUrl });
-  const allowedOrigin = (url) => !!opts.anyStateUrl || stateUrlAllowed(url, resolved.url);
+  const states = stateUrls(manifest, resolved.url, { anyUrl: !!opts.anyStateUrl, root: opts.root ? rootDir : null });
+
+  // What the browser may load: the page's folder (served at a made-up origin) or its origin.
+  let guard;
+  try {
+    guard = new Guard({ allowHosts: opts.allowHosts || [] });
+  } catch (e) {
+    throw new UsageError(e.message);
+  }
+  if (resolved.file) guard.addRoot(rootDir);
+  for (const st of states) {
+    try {
+      st.load = guard.loadUrl(st.url, { addFolder: !!opts.anyStateUrl });
+    } catch (e) {
+      throw new UsageError(`state "${st.name}": ${e.message}`);
+    }
+  }
 
   let out = null;
+  let release = () => {};
   if (screenshots) {
     const defaultRoot = resolve(cwd, '.app-taste');
     const outDir = resolve(cwd, opts.out || join('.app-taste', resolved.slug));
-    const madeRoot = !opts.out && !existsSync(defaultRoot);
-    const planned = ['report.json', 'report.md'];
-    for (const st of states) for (const w of widths) planned.push(`${st.name}-${w}.png`);
-    for (const w of new Set([widths[0], widths[widths.length - 1]])) planned.push(`default-${w}-longtext.png`);
-    out = prepareOutDir(outDir, { force: opts.force, planned });
-    // We made .app-taste/ just now, so keep it out of git without asking anyone to edit .gitignore.
-    if (madeRoot) writeFileSync(join(defaultRoot, '.gitignore'), '# Written by app-taste check: screenshots and reports, not source.\n*\n');
+    release = await lockOutDir(outDir, {
+      onWait: (o) => process.stderr.write(`app-taste: waiting for another run${o ? ` (process ${o.pid})` : ''} writing to ${outDir}\n`),
+    });
+    try {
+      const madeRoot = !opts.out && !existsSync(defaultRoot);
+      const planned = ['report.json', 'report.md'];
+      for (const st of states) for (const w of widths) planned.push(`${st.name}-${w}.png`);
+      for (const w of new Set([widths[0], widths[widths.length - 1]])) planned.push(`default-${w}-longtext.png`);
+      out = prepareOutDir(outDir, { force: opts.force, planned });
+      // We made .app-taste/ just now, so keep it out of git without asking anyone to edit .gitignore.
+      if (madeRoot) writeFileSync(join(defaultRoot, '.gitignore'), '# Written by app-taste check: screenshots and reports, not source.\n*\n');
+    } catch (e) {
+      release();
+      throw e;
+    }
+    out.release = release;
   }
   const outDir = out ? out.dir : null;
 
   const own = !opts.browser;
-  const { browser, via } = own ? await launchBrowser() : { browser: opts.browser, via: 'caller' };
+  let browser;
+  let via;
+  try {
+    ({ browser, via } = own ? await launchBrowser() : { browser: opts.browser, via: 'caller' });
+  } catch (e) {
+    release();
+    throw e;
+  }
   const findings = [];
   const shots = [];
-  const notes = [];
   const fingerprints = {};
   let baseData = null;
   let contrastSkipped = 0;
-  const coverage = { sampled: [], sampledElements: 0, overCap: 0, shotsCut: [] };
+  const coverage = { sampled: [], sampledElements: 0, overCap: 0, shotsCut: [], focus: null };
+  const animations = { finished: 0, stopped: 0, still: false };
 
   const add = (list, state, width) => {
     for (const f of list) findings.push({ ...f, state, width });
@@ -240,6 +327,12 @@ export async function runCheck(target, opts = {}) {
     if (r.cut) coverage.shotsCut.push({ name, height: r.cut });
     shots.push(out.write(name, r.buf));
   };
+  const noteAnimations = (a) => {
+    if (!a) return;
+    animations.finished = Math.max(animations.finished, a.finished);
+    animations.stopped = Math.max(animations.stopped, a.stopped);
+    if (a.still) animations.still = true;
+  };
   const probeOpts = { sample: opts.sample !== false };
 
   try {
@@ -249,30 +342,69 @@ export async function runCheck(target, opts = {}) {
           viewport: { width: w, height: HEIGHT_FOR[w] || 900 },
           deviceScaleFactor: 1,
           reducedMotion: 'reduce',
-        });
-        const page = await context.newPage();
-        const jsErrors = [];
-        page.on('pageerror', (e) => jsErrors.push(String(e.message || e).split('\n')[0]));
+          // Service workers fetch outside context.route(), so they are not allowed to start.
+          serviceWorkers: 'block',
+          // Chromium also refuses requests to localhost from another origin unless this is
+          // granted. Only needed for hosts the user allowed (an API on another port).
+          ...(guard.allowHosts.length ? { permissions: ['local-network-access'] } : {}),
+        }).catch(() => browser.newContext({
+          viewport: { width: w, height: HEIGHT_FOR[w] || 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block',
+        }));
+        // Requests this page tried to make outside its folder or origin.
+        const refused = [];
         try {
+          await guard.attach(context, (b) => refused.push(b));
+          const page = await context.newPage();
+          const jsErrors = [];
+          page.on('pageerror', (e) => jsErrors.push(String(e.message || e).split('\n')[0]));
+          page.on('console', (m) => {
+            const hit = m.type() === 'error' && CHROMIUM_FILE_BLOCK.exec(m.text());
+            if (hit) guard.note((b) => refused.push(b), { url: hit[1], host: 'file', kind: 'file URL', why: 'file:// from a page' });
+          });
+          const home = new URL(st.load).origin;
+          // Fail closed: the page (and every frame in it) must still be where we sent it.
+          const leftHome = () => {
+            const nav = refused.find((b) => b.mainFrame);
+            if (nav) return `tried to leave for ${nav.url}, which was blocked`;
+            let now = page.url();
+            try {
+              if (new URL(now).origin !== home) return `ended up at ${guard.displayUrl(now)}, outside the page's ${resolved.file ? 'folder' : 'origin'}`;
+            } catch {
+              return `ended up at ${now}`;
+            }
+            for (const f of page.frames()) {
+              now = f.url();
+              if (!guard.frameOk(now)) return `has a frame showing ${now}, outside the page's ${resolved.file ? 'folder' : 'origin'}`;
+            }
+            return null;
+          };
+          const notChecked = (why) => add([{ rule: 'load', level: 'fail', where: st.url, message: `${why}; not checked` }], st.name, w);
+
           let resp;
           try {
-            resp = await page.goto(st.url, { waitUntil: 'load', timeout: 30000 });
+            resp = await page.goto(st.load, { waitUntil: 'load', timeout: 30000 });
           } catch (e) {
-            add([{ rule: 'load', level: 'fail', where: st.url, message: `could not load: ${String(e.message).split('\n')[0]}` }], st.name, w);
+            const left = leftHome();
+            if (left) notChecked(left);
+            else add([{ rule: 'load', level: 'fail', where: st.url, message: `could not load: ${String(e.message).split('\n')[0].replace(st.load, st.url)}` }], st.name, w);
             continue;
           }
           if (resp && resp.status() >= 400) {
             add([{ rule: 'load', level: 'fail', where: st.url, message: `HTTP ${resp.status()}` }], st.name, w);
             continue;
           }
-          if (st.name !== 'default' && !allowedOrigin(page.url())) {
-            // A state URL that redirected somewhere else: don't measure or screenshot it.
-            add([{ rule: 'load', level: 'fail', where: st.url, message: `redirected to ${page.url()}, outside the page's origin; not checked` }], st.name, w);
+          if (leftHome()) { notChecked(leftHome()); continue; }
+          noteAnimations(await settle(page, opts.wait ?? 150, opts.waitFor));
+          if (leftHome()) { notChecked(leftHome()); continue; }
+          if (out) await save(page, `${st.name}-${w}.png`, st.name, w);
+          let data;
+          try {
+            data = await page.evaluate(probe, probeOpts);
+          } catch (e) {
+            notChecked(leftHome() || `the page changed while it was being measured (${String(e.message).split('\n')[0]})`);
             continue;
           }
-          await settle(page, opts.wait ?? 150, opts.waitFor);
-          if (out) await save(page, `${st.name}-${w}.png`, st.name, w);
-          const data = await page.evaluate(probe, probeOpts);
+          if (leftHome()) { notChecked(leftHome()); continue; }
           const res = evaluateSnapshot(data);
           contrastSkipped += res.contrastSkipped;
           if (data.coverage) {
@@ -292,7 +424,9 @@ export async function runCheck(target, opts = {}) {
           }
 
           if (st.name === 'default' && w === widths[widths.length - 1]) {
-            add(checkFocus(await focusWalk(page)), st.name, w);
+            const { results, walk } = await focusWalk(page);
+            coverage.focus = walk;
+            add(checkFocus(results), st.name, w);
           }
           if (st.name === 'default' && stress && (w === widths[0] || w === widths[widths.length - 1])) {
             const clipped = (d) => [...d.texts, ...(d.clipBoxes || [])];
@@ -300,6 +434,8 @@ export async function runCheck(target, opts = {}) {
             const changed = await page.evaluate(lengthenText);
             if (changed) {
               await page.waitForTimeout(50);
+              await rest(page);
+              if (leftHome()) continue;
               const longer = await page.evaluate(probe, probeOpts);
               const after = [...checkOverflow(clipped(longer)), ...checkHorizontal(longer.doc, longer.offRight, longer.viewport, longer.offscreenRight)];
               const fresh = newFindings(before, after).map((f) => ({
@@ -317,16 +453,22 @@ export async function runCheck(target, opts = {}) {
         }
       }
     }
+  } catch (e) {
+    release();
+    throw e;
   } finally {
     if (own) await browser.close();
   }
 
   if (baseData) add(checkStates(manifest, baseData, fingerprints), 'all', null);
   add(checkCoverage(coverage, contrastSkipped, { strict: !!opts.strict }), 'all', null);
+  const blocked = blockedSummary(guard.blocked);
+  if (blocked) add([{ rule: 'blocked', level: 'warn', where: 'page', message: blocked }], 'all', null);
 
   const result = {
     target,
     url: resolved.url,
+    root: rootDir,
     statesFile: statesPath,
     states: states.map((s) => s.name),
     skippedStates: manifest ? Object.entries(manifest.states).filter(([, v]) => v && typeof v === 'object' && v.skip !== undefined).map(([k, v]) => ({ state: k, reason: String(v.skip) })) : [],
@@ -335,6 +477,8 @@ export async function runCheck(target, opts = {}) {
     screenshots: shots,
     contrastSkipped,
     coverage,
+    animations,
+    blocked: guard.blocked.length,
     strict: !!opts.strict,
     browser: via,
     findings,

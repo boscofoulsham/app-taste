@@ -41,13 +41,13 @@ const mix = (back, front, o) => (o >= 1 ? front : {
 
 /**
  * Paint a background stack (listed from the text element outwards, as probe.js returns it)
- * onto the white canvas and return the colour behind the text, and the text's colour on
+ * onto the canvas (white, or dark under `color-scheme: dark`) and return the colour behind the text, and the text's colour on
  * top if `ink` is given. Opacity on an element fades its whole subtree onto what is behind
  * it (CSS Color 4 / Compositing: an opacity group), so it applies to the backgrounds inside
  * it and to the text, not just to the text. `imageAt(i)` gives a colour for entry i's
  * background image (a gradient stop) or null.
  */
-export function paintStack(stack, ink, imageAt = () => null) {
+export function paintStack(stack, ink, imageAt = () => null, canvas = WHITE) {
   const render = (i, backdrop) => {
     if (i < 0) return ink ? over(ink, backdrop) : backdrop;
     const e = stack[i];
@@ -56,7 +56,7 @@ export function paintStack(stack, ink, imageAt = () => null) {
     if (img && img.a > 0) b = over(img, b);
     return mix(backdrop, render(i - 1, b), e.opacity ?? 1);
   };
-  return render(stack.length - 1, WHITE);
+  return render(stack.length - 1, canvas);
 }
 
 /** Older shape (bgLayers/bgImage/opacity), still used by unit tests: turn it into a stack. */
@@ -75,8 +75,11 @@ const ratioText = (r, need) => (r < need && Number(r.toFixed(2)) >= need ? r.toF
  * anyone" (fully transparent ink, e.g. skeleton text kept for sizing). Gradient-filled text
  * (background-clip: text) has no single colour, so it gets a WARN to check by eye.
  */
-export function checkContrast(texts) {
+export function checkContrast(texts, canvasColor = null) {
   const findings = [];
+  const c0 = canvasColor ? parseColor(canvasColor) : null;
+  const canvas = c0 ? (c0.a >= 1 ? c0 : over(c0, WHITE)) : WHITE;
+  const paint = (stack, ink, imageAt) => paintStack(stack, ink, imageAt, canvas);
   let skipped = 0;
   let invisible = 0;
   for (const t of texts) {
@@ -92,8 +95,8 @@ export function checkContrast(texts) {
     // A photo or url() behind the text: measurable only if something opaque covers it.
     const photo = stack.findIndex((e) => e.image && (hasNonGradientImage(e.image) || !e.stops.length));
     if (photo > -1) {
-      const black = paintStack(stack, null, (i) => (i === photo ? { r: 0, g: 0, b: 0, a: 1 } : null));
-      const white = paintStack(stack, null, (i) => (i === photo ? WHITE : null));
+      const black = paint(stack, null, (i) => (i === photo ? { r: 0, g: 0, b: 0, a: 1 } : null));
+      const white = paint(stack, null, (i) => (i === photo ? WHITE : null));
       if (Math.abs(black.r - white.r) + Math.abs(black.g - white.g) + Math.abs(black.b - white.b) > 1) { skipped++; continue; }
     }
     const grads = stack.map((e, i) => (e.image && e.stops.length && !hasNonGradientImage(e.image) ? i : -1)).filter((i) => i > -1);
@@ -104,14 +107,14 @@ export function checkContrast(texts) {
     if (t.fill && ink0.a === 0) {
       const fillStops = t.fill.image ? gradientColors(t.fill.image) : [];
       const fillBase = parseColor(t.fill.bg) || { r: 0, g: 0, b: 0, a: 0 };
-      const inks = fillStops.length ? fillStops.map((c) => (fillBase.a > 0 ? over(c, over(fillBase, WHITE)) : c)) : fillBase.a > 0 ? [fillBase] : [];
+      const inks = fillStops.length ? fillStops.map((c) => (fillBase.a > 0 ? over(c, over(fillBase, canvas)) : c)) : fillBase.a > 0 ? [fillBase] : [];
       if (!inks.length) { skipped++; continue; }
       let worst = Infinity;
       let pair = null;
       for (let k = 0; k < n; k++) {
         for (const ink of inks) {
-          const bg = paintStack(stack, null, at(k));
-          const fg = paintStack(stack, ink, at(k));
+          const bg = paint(stack, null, at(k));
+          const fg = paint(stack, ink, at(k));
           const r = contrastRatio(fg, bg);
           if (r < worst) { worst = r; pair = [fg, bg]; }
         }
@@ -133,8 +136,8 @@ export function checkContrast(texts) {
     let worstBg = null;
     let worstFg = null;
     for (let k = 0; k < n; k++) {
-      const bg = paintStack(stack, null, at(k));
-      const fg = paintStack(stack, { ...ink0, a: ink0.a * legacyFade }, at(k));
+      const bg = paint(stack, null, at(k));
+      const fg = paint(stack, { ...ink0, a: ink0.a * legacyFade }, at(k));
       const r = contrastRatio(fg, bg);
       if (r < worst) { worst = r; worstBg = bg; worstFg = fg; }
     }
@@ -147,7 +150,7 @@ export function checkContrast(texts) {
         rule: 'contrast',
         level: 'fail',
         where: t.sel,
-        message: `"${t.text}" is ${toHex(worstFg)} on ${toHex(worstBg)} = ${ratioText(worst, need)}:1, needs ${need}:1`,
+        message: `${t.sel && t.sel.endsWith('::placeholder') ? 'placeholder ' : ''}"${t.text}" is ${toHex(worstFg)} on ${toHex(worstBg)} = ${ratioText(worst, need)}:1, needs ${need}:1`,
       });
     }
   }
@@ -493,11 +496,23 @@ export function checkCoverage(coverage, contrastSkipped = 0, { strict = false } 
     const list = c.sampled.slice(0, 3).map((s) => `${fmt(s.kept)} of ${fmt(s.total)} rows in ${s.sel}`).join('; ');
     findings.push({
       rule: 'coverage', level, where: 'page',
-      message: `long lists were sampled: checked ${list}${c.sampled.length > 3 ? '; ...' : ''} (first 40, 10 spread through, last 10). ${fmt(c.sampledElements)} element(s) in the other rows were not measured. Pass --no-sample to check every row`,
+      message: `long lists were sampled: checked ${list}${c.sampled.length > 3 ? '; ...' : ''} (first 40, 10 spread through, last 10). ${fmt(c.sampledElements)} element(s) in the other rows were not measured. Pass --no-sample to check all rows (still at most 20,000 elements)`,
     });
   }
   if (c.overCap) {
     findings.push({ rule: 'coverage', level, where: 'page', message: `${fmt(c.overCap)} element(s) past the first 20,000 were not measured` });
+  }
+  const f = c.focus;
+  if (f) {
+    for (const fr of f.frames || []) {
+      const what = fr.kind === 'shadow' ? 'a closed shadow root' : 'a frame from another origin';
+      findings.push({ rule: 'coverage', level, where: fr.sel, message: `focus styles inside ${fr.sel} were not checked: it is ${what}, so ${fr.presses} Tab stop(s) in it can't be looked into` });
+    }
+    if (f.ended === 'error') {
+      findings.push({ rule: 'coverage', level, where: 'page', message: `the Tab walk stopped after ${f.stops} stop(s) because of an error (${f.error}); later controls were not checked for a focus style` });
+    } else if (f.ended === 'limit' && strict) {
+      findings.push({ rule: 'coverage', level, where: 'page', message: `the Tab walk stopped at its limit of ${f.stops} stops; later controls were not checked for a focus style` });
+    }
   }
   if (strict && contrastSkipped) {
     findings.push({ rule: 'coverage', level, where: 'page', message: `${fmt(contrastSkipped)} text element(s) sit on an image or an unreadable colour, so their contrast was not measured` });
@@ -566,7 +581,7 @@ export function checkStates(manifest, base, fingerprints) {
 // ---------------------------------------------------------------- all static rules for one snapshot
 
 export function evaluateSnapshot(data) {
-  const contrast = checkContrast(data.texts);
+  const contrast = checkContrast([...data.texts, ...(data.controlTexts || [])], data.canvas);
   return {
     findings: [
       ...contrast.findings,
