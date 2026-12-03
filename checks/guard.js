@@ -106,6 +106,10 @@ export function parseAllowHost(s) {
   const withPort = (h) => h + (port === null ? '' : `:${port}`);
   if (canon !== typed) throw new Error(`--allow-host ${raw}: write that address as ${withPort(canon)}, the way the browser writes it`);
   if (canon === FILE_HOST) throw new Error(`--allow-host can't name ${FILE_HOST}, the name app-taste serves files at`);
+  if (canon === '0.0.0.0' || canon === '[::]' || canon === '[::ffff:0:0]') {
+    const p = port === null ? ':<port>' : `:${port}`;
+    throw new Error(`--allow-host ${raw}: ${canon} is the address a server listens on, not one to open; use 127.0.0.1${p} or localhost${p}`);
+  }
   if (port === null && isLocalLiteral(canon)) {
     throw new Error(`--allow-host ${raw} would open every port on a local address; name the one the page needs, e.g. ${canon}:8000`);
   }
@@ -120,7 +124,8 @@ export class Guard {
    * @param {object} o
    * @param {string[]} [o.allowHosts]  extra hosts any page may load from (--allow-host)
    * @param {string[]} [o.typed]  URLs the user typed (the target). A local address is only
-   *   connected to when its host was typed there or in allowHosts, as an IP or localhost.
+   *   connected to when its host and port were typed there or in allowHosts, with the host
+   *   written as an IP or localhost.
    * @param {object[]} [o.blocked]  list to record refusals in (shared between guards)
    * @param {Function} [o.resolve]  hostname -> Promise<[{address, family}]> (tests: a stub resolver)
    * @param {Function} [o.kindOf]  address -> local kind or null (tests only)
@@ -130,11 +135,14 @@ export class Guard {
     this.roots = []; // real folders served at this.origin
     this.origins = new Set(); // http(s) origins that may be loaded (the target's, trusted states')
     this.allowHosts = allowHosts.map(parseAllowHost);
-    this.typed = new Set(this.allowHosts.map((h) => h.hostname));
+    // Local hosts the user typed, as host:port. --allow-host refuses a local host without a
+    // port, and a target URL always has one (its scheme's default if none is written), so a
+    // states file opened with --any-state-url can't reach another port on the same machine.
+    this.typed = new Set(this.allowHosts.filter((h) => h.port !== null).map((h) => `${h.hostname}:${h.port}`));
     for (const t of typed) {
       try {
         const u = new URL(t);
-        if (/^https?:$/.test(u.protocol)) this.typed.add(bareHost(u.hostname));
+        if (/^https?:$/.test(u.protocol)) this.typed.add(`${bareHost(u.hostname)}:${u.port ? Number(u.port) : defaultPort(u.protocol)}`);
       } catch { /* not a URL: nothing typed */ }
     }
     this.blocked = blocked; // { url, host, kind, why }
@@ -144,10 +152,16 @@ export class Guard {
     this.follows = new WeakMap(); // page -> the main-frame navigation a redirect started
   }
 
-  /** May app-taste connect to this host if it is local? Only if the user typed it as an IP or localhost. */
-  localOk(hostname) {
-    const h = bareHost(hostname);
-    return this.typed.has(h) && isLocalLiteral(h);
+  /**
+   * May app-taste connect to this URL's host if it is local? Only if the user typed that host
+   * and port, with the host as an IP or localhost (the same rule as --allow-host).
+   */
+  localOk(url) {
+    let u;
+    try { u = new URL(url); } catch { return false; }
+    const h = bareHost(u.hostname);
+    const port = u.port ? Number(u.port) : defaultPort(u.protocol);
+    return this.typed.has(`${h}:${port}`) && isLocalLiteral(h);
   }
 
   /**
@@ -285,10 +299,14 @@ export class Guard {
       let res;
       try {
         res = await fetchChecked(url, {
-          method, headers, body, timeout, localOk: this.localOk(new URL(url).hostname), resolve: this.resolve, kindOf: this.kindOf,
+          method, headers, body, timeout, localOk: this.localOk(url), resolve: this.resolve, kindOf: this.kindOf,
         });
       } catch (e) {
         if (!(e instanceof LocalAddressError)) {
+          // An event stream is cut after STREAM_TIMEOUT on purpose (Limits in the README), so its
+          // timeout is not a failure. Noting it would also make the report depend on whether the
+          // page took longer than that to settle.
+          if (e && e.timedOut && req.resourceType() === 'eventsource') return route.abort('aborted');
           // Not a refusal: the host was allowed but couldn't be fetched (nothing listening, a
           // name that doesn't resolve, TLS, a timeout). The reason is kept for the report.
           this.note(onBlock, { url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'fetch failed', error: describeFetchError(e) });
@@ -468,5 +486,6 @@ export function failedSummary(entries) {
 }
 
 function list(m, sep = ', ') {
-  return [...m].slice(0, 4).map(([k, n]) => (n > 1 ? `${k} (x${n})` : k)).join(sep) + (m.size > 4 ? `${sep}...` : '');
+  const more = m.size > 4 ? `${sep}and ${m.size - 4} more` : '';
+  return [...m].slice(0, 4).map(([k, n]) => (n > 1 ? `${k} (x${n})` : k)).join(sep) + more;
 }

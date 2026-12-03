@@ -186,7 +186,7 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       });
     });
     req.on('error', (e) => finish(e));
-    const timer = setTimeout(() => { const e = new Error(`timed out after ${Math.round(timeout / 100) / 10}s`); req.destroy(e); finish(e); }, timeout);
+    const timer = setTimeout(() => { const e = Object.assign(new Error(`timed out after ${Math.round(timeout / 100) / 10}s`), { timedOut: true }); req.destroy(e); finish(e); }, timeout);
     if (body && body.length) req.end(body); else req.end();
   });
 }

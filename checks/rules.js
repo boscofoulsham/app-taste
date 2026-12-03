@@ -240,8 +240,10 @@ export function checkOverflow(texts) {
     findings.push({ rule: 'text-clipped', level: 'warn', where, message: `"${text}" moves inside a box that cuts it off (a marquee or ticker?). It was measured with the movement stopped, so check by eye that it can be read` });
   };
   // One cut-off text is one FAIL. Text in a block of its own inside the clipping box is
-  // reported at the text ("cut off by <box>"); the box's own finding for the same text would
-  // count it twice, so it's dropped when the text named the box.
+  // reported at the text ("cut off by <box>"). The box's own finding is dropped when a text
+  // named the box and the box's finding is about that nested text: a clip box (no text of its
+  // own, see clipBoxFor in probe.js), or a box whose own text isn't cut (ownCut false). A box
+  // whose own text is cut keeps its FAIL: that is a second cut-off text.
   const namedBoxes = new Set();
   const boxFindings = new Set();
   for (const t of texts) {
@@ -258,7 +260,7 @@ export function checkOverflow(texts) {
       marquee(t.sel, t.text);
     } else if (wide && clipsX && o.textOverflow !== 'ellipsis') {
       const f = { rule: 'text-clipped', level: 'fail', where: t.sel, message: `"${t.text}" is cut off (${o.sw}px of text in a ${o.cw}px box, no ellipsis)` };
-      boxFindings.add(f);
+      if (t.ownCut !== true) boxFindings.add(f);
       findings.push(f);
     } else if (wide && clipsX && o.textOverflow === 'ellipsis' && !t.hasTitle) {
       findings.push({ rule: 'truncated-no-title', level: 'warn', where: t.sel, message: `"${t.text}" is truncated with an ellipsis but has no title or tooltip to read the rest` });

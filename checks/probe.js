@@ -409,6 +409,36 @@ export function probe(options) {
     };
   }
 
+  /**
+   * For a box that clips sideways: is text in its own line boxes (its direct text, and inline
+   * elements in it) cut at its right edge? A block child's text is not counted: that child
+   * reports it, naming this box. null when the box doesn't clip or nothing overflows.
+   */
+  function ownCutX(el, s) {
+    if (!clipsOf(s).x || el.scrollWidth <= el.clientWidth + 1) return null;
+    const r = el.getBoundingClientRect();
+    const right = r.left + el.clientLeft + el.clientWidth;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let cut = false;
+    let seen = 0;
+    for (let n = walker.nextNode(); n && seen < 200 && !cut; n = walker.nextNode()) {
+      if (!n.nodeValue.trim()) continue;
+      let own = true;
+      for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
+        if (!/^inline/.test(cs(a).display)) { own = false; break; }
+      }
+      if (!own) continue;
+      seen++;
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        if (q.width >= 1 && q.height >= 1 && q.left < right - 1 && q.right > right + 1) { cut = true; break; }
+      }
+    }
+    range.detach();
+    return cut;
+  }
+
   // ---- text elements: contrast, sizes, alignment, overflow ----
   for (const el of vis) {
     const t = directText(el);
@@ -447,6 +477,7 @@ export function probe(options) {
       longestWord: Math.max(...t.split(/\s+/).map((w) => w.length)),
       textShare: t.length / Math.max(1, (el.textContent || '').replace(/\s+/g, ' ').trim().length),
       overflow: overflowOf(el, s),
+      ownCut: ownCutX(el, s),
       ...(() => {
         const c = s.overflowX === 'visible' && el.scrollWidth > el.clientWidth + 1 ? cutByAncestor(el) : null;
         return { cutBy: c ? c.sel : null, cutMoving: !!(c && c.moving) };

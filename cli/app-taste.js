@@ -24,7 +24,8 @@ Check options:
                          create. It still never deletes or overwrites a file it didn't write.
   --any-state-url        let the states file point outside the page's origin (or, for a
                          file, outside its folder). That folder or origin is opened to
-                         that state only. Off by default.
+                         that state only. A local address is still refused unless that
+                         host and port are in the URL or --allow-host. Off by default.
   --root <dir>           for a file: the folder the page may load files from (default: the
                          page's own folder). Nothing outside it is served.
   --allow-host <hosts>   comma-separated hosts the page may also load from, e.g.
@@ -32,7 +33,7 @@ Check options:
                          outside the page's folder (or origin) is blocked and reported.
                          host:port opens one port, a bare host every port. A local host
                          (localhost, 127.0.0.1, 10.x, ...) needs a port, and only a local
-                         address you type here or in the URL is ever connected to.
+                         host and port you type here or in the URL is ever connected to.
   --no-sample            measure all rows of long tables and lists, up to 20,000 elements
                          (default: first 40, 10 through the middle and last 10 of any list
                          over 100 rows)

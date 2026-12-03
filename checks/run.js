@@ -39,11 +39,21 @@ export function fileSlug(p, cwd = process.cwd()) {
   return parts.join('-').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page';
 }
 
+/** "Any address" as URLs write it (0, 0.0.0.0, 0x0 and [0::0] all become one of these). */
+export const UNSPECIFIED = new Set(['0.0.0.0', '[::]', '[::ffff:0:0]']);
+
 /** Turn a CLI target (URL, file or folder) into a URL plus a few facts about it. */
 export function resolveTarget(target, cwd = process.cwd()) {
   if (!target) throw new UsageError('missing target: give a URL or an .html file');
   if (/^(https?|file):\/\//i.test(target)) {
     const u = new URL(target);
+    if (UNSPECIFIED.has(u.hostname)) {
+      // python3 -m http.server and many dev servers print http://0.0.0.0:<port>/. That is the
+      // address they listen on, not one to open: say what to type instead.
+      const port = u.port ? `:${u.port}` : '';
+      const rest = u.pathname + u.search + u.hash;
+      throw new UsageError(`${u.hostname} is the address a server listens on, not one to open. Use ${u.protocol}//127.0.0.1${port}${rest} or ${u.protocol}//localhost${port}${rest}`);
+    }
     const slug = (u.hostname + u.pathname).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page';
     return { url: u.href, file: u.protocol === 'file:' ? decodeURIComponent(u.pathname) : null, slug };
   }
@@ -252,9 +262,9 @@ function browserError(e, st) {
  * load, aborts the first navigation and starts a new one at the last hop's URL; this waits for
  * that one. Throws like page.goto when nothing could be loaded.
  */
-async function gotoFollowing(page, guard, url) {
+async function gotoFollowing(page, guard, url, timeout = 30000) {
   try {
-    return await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+    return await page.goto(url, { waitUntil: 'load', timeout });
   } catch (e) {
     const next = guard.followed(page);
     if (!next) throw e;
@@ -269,7 +279,7 @@ async function gotoFollowing(page, guard, url) {
  * opts: { states, widths, out, force, wait, waitFor, screenshots, stress, browser, cwd,
  *         anyStateUrl, allowHosts, root, sample, strict }
  * Tests only: opts.resolve (a stub DNS resolver) and opts.kindOf (which addresses count as
- * local); see guard.js and fetch.js.
+ * local); see guard.js and fetch.js. opts.loadTimeout: how long a page load may take (30s).
  * When screenshots are on, the output folder stays locked until result.out.release() (the
  * CLI calls it after writing the report) or the process exits.
  */
@@ -430,7 +440,7 @@ export async function runCheck(target, opts = {}) {
 
           let resp;
           try {
-            resp = await gotoFollowing(page, guard, st.load);
+            resp = await gotoFollowing(page, guard, st.load, opts.loadTimeout);
           } catch (e) {
             // A page that never loaded is left on about:blank or Chromium's error page. That is
             // not the page leaving its origin: say why it didn't load (from the guard's record
