@@ -24,7 +24,7 @@ import { localKind, isLocalName, v6Words } from './address.js';
 
 export class LocalAddressError extends Error {
   constructor(host, address, kind) {
-    super(`${host} resolves to ${address}, a ${kind} address`);
+    super(host === address ? `${host} is a ${kind} address` : `${host} resolves to ${address}, a ${kind} address`);
     this.host = host;
     this.address = address;
     this.kind = kind;
@@ -127,7 +127,9 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       if (err) fail(err); else ok(val);
     };
     const req = send(u, { method, headers: out, agent, lookup: pinnedLookup(addrs) }, (res) => {
-      const dec = decoder(res.headers['content-encoding']);
+      // A HEAD, 204 or 304 answer has no body to decode, whatever its content-encoding says.
+      const empty = method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304;
+      const dec = empty ? null : decoder(res.headers['content-encoding']);
       const stream = dec ? res.pipe(dec) : res;
       if (dec) res.on('error', (e) => dec.destroy(e));
       const chunks = [];
