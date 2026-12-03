@@ -14,7 +14,7 @@ import {
 import { launchBrowser, isNetworkOff } from './browser.js';
 import { prepareOutDir as prepare, OutDirError, MANIFEST, lockOutDir } from './outdir.js';
 import { focusPixels } from './png.js';
-import { Guard, blockedSummary, CONTEXT_OPTIONS } from './guard.js';
+import { Guard, blockedSummary, failedSummary, CONTEXT_OPTIONS } from './guard.js';
 
 export class UsageError extends Error {}
 export { OutDirError };
@@ -236,6 +236,17 @@ async function pageShot(page) {
 
 const CHROMIUM_FILE_BLOCK = /Not allowed to load local resource: (\S+)/;
 
+/** "could not load <url>" for a page or state the guard fetched but couldn't get. */
+function couldNotLoad(entry) {
+  const error = entry.error.replace('(nothing is listening there)', '(nothing is listening there: is the server running?)');
+  return `could not load ${entry.url}: ${error}`;
+}
+
+/** The browser's reason a page didn't load, without Playwright's prefix and call log. */
+function browserError(e, st) {
+  return String((e && e.message) || e).split('\n')[0].replace(/^page\.goto: /, '').split(st.load).join(st.url).replace(/ at \S+$/, '').trim();
+}
+
 /**
  * page.goto, following a redirect. guard.js fetches each redirect hop itself and, for a page
  * load, aborts the first navigation and starts a new one at the last hop's URL; this waits for
@@ -399,8 +410,9 @@ export async function runCheck(target, opts = {}) {
           const leftHome = () => {
             const nav = refused.find((b) => b.mainFrame);
             if (nav && nav.why === 'local address') {
-              return `${nav.host} is at ${nav.address}, a ${nav.addressKind} address. app-taste only connects to a local address you typed as an IP or localhost (http://127.0.0.1:<port>/ or http://localhost:<port>/)`;
+              return `${nav.host} is at ${nav.address}, a ${nav.addressKind} address. app-taste only connects to a local address written as an IP or localhost in the target URL or --allow-host (http://127.0.0.1:<port>/ or http://localhost:<port>/), not one a states file or the page points at`;
             }
+            if (nav && nav.why === 'fetch failed') return couldNotLoad(nav);
             if (nav) return `tried to leave for ${nav.url}, which was blocked`;
             let now = page.url();
             try {
@@ -420,9 +432,14 @@ export async function runCheck(target, opts = {}) {
           try {
             resp = await gotoFollowing(page, guard, st.load);
           } catch (e) {
-            const left = leftHome();
+            // A page that never loaded is left on about:blank or Chromium's error page. That is
+            // not the page leaving its origin: say why it didn't load (from the guard's record
+            // when app-taste fetched it, else from the browser's own error).
+            const now = page.url();
+            const blank = !now || now === 'about:blank' || now.startsWith('chrome-error:');
+            const left = blank && !refused.some((b) => b.mainFrame) ? null : leftHome();
             if (left) notChecked(left);
-            else add([{ rule: 'load', level: 'fail', where: st.url, message: `could not load: ${String(e.message).split('\n')[0].replace(st.load, st.url)}` }], st.name, w);
+            else add([{ rule: 'load', level: 'fail', where: st.url, message: `could not load ${st.url}: ${browserError(e, st)}` }], st.name, w);
             continue;
           }
           if (resp && resp.status() >= 400) {
@@ -498,8 +515,10 @@ export async function runCheck(target, opts = {}) {
 
   if (baseData) add(checkStates(manifest, baseData, fingerprints), 'all', null);
   add(checkCoverage(coverage, contrastSkipped, { strict: !!opts.strict }), 'all', null);
-  const blocked = blockedSummary(refusedAll);
+  const blocked = blockedSummary(refusedAll, { fileTarget: !!resolved.file });
   if (blocked) add([{ rule: 'blocked', level: 'warn', where: 'page', message: blocked }], 'all', null);
+  const failed = failedSummary(refusedAll);
+  if (failed) add([{ rule: 'fetch-failed', level: 'warn', where: 'page', message: failed }], 'all', null);
 
   const result = {
     target,
@@ -514,7 +533,8 @@ export async function runCheck(target, opts = {}) {
     contrastSkipped,
     coverage,
     animations,
-    blocked: refusedAll.length,
+    blocked: refusedAll.filter((b) => b.why !== 'fetch failed').length,
+    failed: refusedAll.filter((b) => b.why === 'fetch failed').length,
     errors,
     strict: !!opts.strict,
     browser: via,

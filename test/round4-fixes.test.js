@@ -221,7 +221,7 @@ test('H-D: a typed URL whose name resolves to loopback is refused with a way for
   noLeak(a, v.log, 'typed name');
   const load = a.r.findings.find((f) => f.rule === 'load');
   assert.ok(load, a.quoted);
-  assert.match(load.message, /myapp\.test:\d+ is at 127\.0\.0\.1, a loopback address\. app-taste only connects to a local address you typed as an IP or localhost/);
+  assert.match(load.message, /myapp\.test:\d+ is at 127\.0\.0\.1, a loopback address\. app-taste only connects to a local address written as an IP or localhost in the target URL or --allow-host/);
   // localhost is never handed to the resolver, and a typed local IP needs none.
   const never = async (n) => { throw new Error(`looked up ${n}`); };
   for (const host of ['localhost', '127.0.0.1']) {

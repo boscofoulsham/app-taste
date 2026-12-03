@@ -31,6 +31,29 @@ export class LocalAddressError extends Error {
   }
 }
 
+const TLS_CODES = /^(ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_(GET|VERIFY)_|HOSTNAME_MISMATCH)/;
+
+/**
+ * Why a fetch failed, in a few plain words, for the report: "connection refused (nothing is
+ * listening there)", "the name did not resolve", "timed out after 30s". Node puts the code on
+ * the error or, when it tried several addresses (localhost is 127.0.0.1 and ::1), on each
+ * error inside an AggregateError.
+ */
+export function describeFetchError(e) {
+  const codes = [e && e.code, ...((e && e.errors) || []).map((x) => x && x.code)].filter(Boolean);
+  const has = (c) => codes.includes(c);
+  if (has('ECONNREFUSED')) return 'connection refused (nothing is listening there)';
+  if (has('ENOTFOUND') || has('EAI_NONAME') || has('EAI_NODATA')) return 'the name did not resolve';
+  if (has('EAI_AGAIN')) return 'the name did not resolve (no answer from the name server)';
+  if (has('ETIMEDOUT')) return 'connecting timed out';
+  if (has('ECONNRESET')) return 'the server closed the connection';
+  if (has('EHOSTUNREACH') || has('ENETUNREACH')) return "the address can't be reached from this machine";
+  const tls = codes.find((c) => TLS_CODES.test(c));
+  if (tls) return `TLS error (${tls})`;
+  const msg = String((e && e.message) || '').split('\n')[0].slice(0, 200);
+  return msg || codes[0] || 'unknown error';
+}
+
 /** Biggest response app-taste passes to the browser. */
 export const MAX_BODY = 64 * 1024 * 1024;
 
@@ -61,7 +84,7 @@ export async function resolveChecked(hostname, { localOk = false, resolve = syst
   // can point it at the LAN.
   else if (isLocalName(host)) addrs = [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }];
   else addrs = (await resolve(host)).map((a) => ({ address: a.address, family: a.family || isIP(a.address) }));
-  if (!addrs.length) throw new Error(`${host} did not resolve`);
+  if (!addrs.length) throw Object.assign(new Error(`${host} did not resolve`), { code: 'ENOTFOUND' });
   if (!localOk) {
     for (const a of addrs) {
       const kind = kindOf(a.address);
@@ -163,7 +186,7 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       });
     });
     req.on('error', (e) => finish(e));
-    const timer = setTimeout(() => { const e = new Error(`timed out after ${timeout}ms`); req.destroy(e); finish(e); }, timeout);
+    const timer = setTimeout(() => { const e = new Error(`timed out after ${Math.round(timeout / 100) / 10}s`); req.destroy(e); finish(e); }, timeout);
     if (body && body.length) req.end(body); else req.end();
   });
 }

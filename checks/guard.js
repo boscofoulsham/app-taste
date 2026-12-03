@@ -36,7 +36,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fetchChecked, LocalAddressError } from './fetch.js';
+import { fetchChecked, LocalAddressError, describeFetchError } from './fetch.js';
 import { isLocalLiteral, localKind } from './address.js';
 
 export const FILE_HOST = 'app-taste.localhost';
@@ -288,7 +288,12 @@ export class Guard {
           method, headers, body, timeout, localOk: this.localOk(new URL(url).hostname), resolve: this.resolve, kindOf: this.kindOf,
         });
       } catch (e) {
-        if (!(e instanceof LocalAddressError)) throw e; // handle() aborts it as failed
+        if (!(e instanceof LocalAddressError)) {
+          // Not a refusal: the host was allowed but couldn't be fetched (nothing listening, a
+          // name that doesn't resolve, TLS, a timeout). The reason is kept for the report.
+          this.note(onBlock, { url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'fetch failed', error: describeFetchError(e) });
+          return route.abort('failed');
+        }
         this.note(onBlock, {
           url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'local address', address: e.address, addressKind: e.kind,
         });
@@ -302,8 +307,11 @@ export class Guard {
       }
       const next = new URL(location, url).href;
       const toFiles = new URL(next).origin === this.origin;
-      if (!this.allowed(next) || (toFiles && !nav)) {
-        this.note(onBlock, { url: this.displayUrl(next), host: toFiles ? 'file' : hostOf(next), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'a redirect to outside' });
+      // Into the served folder: only a page load, and only when a folder is served. For a URL
+      // target nothing is, so it's a refused redirect to a local name, not a file to --root.
+      if (!this.allowed(next) || (toFiles && (!nav || !this.roots.length))) {
+        const asFile = toFiles && this.roots.length;
+        this.note(onBlock, { url: asFile ? this.displayUrl(next) : next, host: asFile ? 'file' : hostOf(next), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'a redirect to outside' });
         return route.abort('blockedbyclient');
       }
       // A page load sent into the served folder: the new navigation is answered from disk.
@@ -320,6 +328,7 @@ export class Guard {
       }
       url = next;
     }
+    this.note(onBlock, { url: req.url(), host: hostOf(req.url()), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'fetch failed', error: `too many redirects (more than ${MAX_HOPS})` });
     return route.abort('failed');
   }
 
@@ -365,7 +374,9 @@ export class Guard {
     try { p = resolve(fileURLToPath(new URL('file://' + u.pathname))); } catch { return route.fulfill({ status: 400, body: 'bad path' }); }
     if (p.includes('\0')) return route.fulfill({ status: 400, body: 'bad path' });
     const refuse = (why) => {
-      this.note(onBlock, { url: this.displayUrl(`${this.origin}${u.pathname}`), host: 'file', kind: kindOf(req), mainFrame: isMainFrame(req), why });
+      // With no folder served (a URL target) this is just a local name the page asked for.
+      if (!this.roots.length) this.note(onBlock, { url: u.href, host: u.host, kind: kindOf(req), mainFrame: isMainFrame(req), why: 'outside' });
+      else this.note(onBlock, { url: this.displayUrl(`${this.origin}${u.pathname}`), host: 'file', kind: kindOf(req), mainFrame: isMainFrame(req), why });
       return route.abort('blockedbyclient');
     };
     const root = this.rootOf(p);
@@ -411,9 +422,12 @@ function hostnameOf(host) {
 /**
  * One line about what was refused, for the report. File paths outside the folder, other
  * hosts and local addresses get different advice. Allowing a local address is never
- * suggested: a page asking for one is the case app-taste exists to stop.
+ * suggested: a page asking for one is the case app-taste exists to stop. --root is only
+ * suggested for a file target (it is refused for a URL). Fetches that failed rather than
+ * being refused are left to failedSummary().
  */
-export function blockedSummary(blocked) {
+export function blockedSummary(entries, { fileTarget = true } = {}) {
+  const blocked = entries.filter((b) => b.why !== 'fetch failed');
   if (!blocked.length) return null;
   const files = new Map();
   const hosts = new Map();
@@ -424,16 +438,35 @@ export function blockedSummary(blocked) {
     if (b.host === 'file') { m = files; k = b.url.replace(/^file:\/\//, ''); } else if (b.why === 'local address') { m = local; k = `${b.host} (at ${b.address})`; } else if (isLocalLiteral(hostnameOf(b.host))) { m = local; k = b.host; } else { m = hosts; k = b.host; }
     m.set(k, (m.get(k) || 0) + 1);
   }
-  const list = (m) => [...m].slice(0, 4).map(([k, n]) => (n > 1 ? `${k} (x${n})` : k)).join(', ') + (m.size > 4 ? ', ...' : '');
   const parts = [];
   if (hosts.size) parts.push(`other hosts: ${list(hosts)}`);
   if (local.size) parts.push(`local addresses (this machine or its network): ${list(local)}`);
   if (files.size) parts.push(`files outside the page's folder: ${list(files)}`);
   const advice = [];
   if (hosts.size) advice.push(`--allow-host ${[...hosts.keys()].filter((h) => /^[a-z0-9.[\]:-]+$/i.test(h)).slice(0, 4).join(',') || '<host>'} if you trust ${hosts.size > 1 ? 'them' : 'it'}`);
-  if (files.size) advice.push('--root <folder> to serve a parent folder');
+  if (files.size && fileTarget) advice.push('--root <folder> to serve a parent folder');
   let line = `blocked ${blocked.length} request(s) to ${parts.join('; ')}. The screen may look different from in a browser.`;
   if (advice.length) line += ` Pass ${advice.join(', or ')}.`;
   if (local.size) line += ' Local addresses stay blocked: the page you check has no need to reach other services on your machine or network.';
   return line;
+}
+
+/**
+ * One line about requests app-taste was allowed to fetch but couldn't (nothing listening, a name that
+ * doesn't resolve, too many redirects), so a screen measured without its stylesheet says
+ * why. A page load that failed is a FAIL of its own (run.js), so it isn't repeated here.
+ */
+export function failedSummary(entries) {
+  const failed = entries.filter((b) => b.why === 'fetch failed' && !b.mainFrame);
+  if (!failed.length) return null;
+  const byHost = new Map();
+  for (const b of failed) {
+    const k = `${b.host}: ${b.error}`;
+    byHost.set(k, (byHost.get(k) || 0) + 1);
+  }
+  return `${failed.length} request(s) the page made could not be fetched. ${list(byHost, '; ')}. The screen may look different from in a browser.`;
+}
+
+function list(m, sep = ', ') {
+  return [...m].slice(0, 4).map(([k, n]) => (n > 1 ? `${k} (x${n})` : k)).join(sep) + (m.size > 4 ? `${sep}...` : '');
 }
