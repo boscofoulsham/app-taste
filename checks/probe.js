@@ -314,16 +314,22 @@ export function probe(options) {
   /**
    * Text that overflows its own box sideways, with overflow visible, can still be cut by a
    * clipping box further up (a <button style="overflow:hidden"> around a flex label). Returns
-   * that box's selector, or null when the text really does spill out where it can be seen.
+   * { sel, moving } for that box (moving: the text, or something between it and the box, is
+   * a marquee whose endless move was stopped), or null when the text really does spill out
+   * where it can be seen.
    */
   function cutByAncestor(el) {
     const r = el.getBoundingClientRect();
     const textRight = r.left + el.scrollWidth;
+    let mov = !!(moving && moving.has(el));
     let n = 0;
     for (let a = el.parentElement; a && a !== document.body && n < 12; a = a.parentElement, n++) {
-      if (!clipsOf(cs(a)).x) continue;
+      if (!clipsOf(cs(a)).x) {
+        if (moving && moving.has(a)) mov = true;
+        continue;
+      }
       const ar = a.getBoundingClientRect();
-      if (ar.left + a.clientLeft + a.clientWidth < textRight - 1) return sel(a);
+      if (ar.left + a.clientLeft + a.clientWidth < textRight - 1) return { sel: sel(a), moving: mov };
       return null;
     }
     return null;
@@ -441,7 +447,10 @@ export function probe(options) {
       longestWord: Math.max(...t.split(/\s+/).map((w) => w.length)),
       textShare: t.length / Math.max(1, (el.textContent || '').replace(/\s+/g, ' ').trim().length),
       overflow: overflowOf(el, s),
-      cutBy: s.overflowX === 'visible' && el.scrollWidth > el.clientWidth + 1 ? cutByAncestor(el) : null,
+      ...(() => {
+        const c = s.overflowX === 'visible' && el.scrollWidth > el.clientWidth + 1 ? cutByAncestor(el) : null;
+        return { cutBy: c ? c.sel : null, cutMoving: !!(c && c.moving) };
+      })(),
     });
     out.colors.text[s.color] = (out.colors.text[s.color] || 0) + 1;
     const fam = (s.fontFamily.split(',')[0] || '').replace(/["']/g, '').trim().toLowerCase();

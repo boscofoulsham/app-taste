@@ -232,6 +232,13 @@ export function checkTargets(targets, viewportWidth) {
 
 export function checkOverflow(texts) {
   const findings = [];
+  // A marquee is reported once, at the box that cuts it, however many of its texts were seen.
+  const marquees = new Set();
+  const marquee = (where, text) => {
+    if (marquees.has(where)) return;
+    marquees.add(where);
+    findings.push({ rule: 'text-clipped', level: 'warn', where, message: `"${text}" moves inside a box that cuts it off (a marquee or ticker?). It was measured with the movement stopped, so check by eye that it can be read` });
+  };
   for (const t of texts) {
     const o = t.overflow;
     if (!o) continue;
@@ -243,11 +250,13 @@ export function checkOverflow(texts) {
     const clipsX = o.ox === 'hidden' || o.ox === 'clip';
     const clipsY = o.oy === 'hidden' || o.oy === 'clip';
     if (wide && clipsX && o.textOverflow !== 'ellipsis' && t.moving) {
-      findings.push({ rule: 'text-clipped', level: 'warn', where: t.sel, message: `"${t.text}" moves inside a box that cuts it off (a marquee or ticker?). It was measured with the movement stopped, so check by eye that it can be read` });
+      marquee(t.sel, t.text);
     } else if (wide && clipsX && o.textOverflow !== 'ellipsis') {
       findings.push({ rule: 'text-clipped', level: 'fail', where: t.sel, message: `"${t.text}" is cut off (${o.sw}px of text in a ${o.cw}px box, no ellipsis)` });
     } else if (wide && clipsX && o.textOverflow === 'ellipsis' && !t.hasTitle) {
       findings.push({ rule: 'truncated-no-title', level: 'warn', where: t.sel, message: `"${t.text}" is truncated with an ellipsis but has no title or tooltip to read the rest` });
+    } else if (wide && !clipsX && o.ox === 'visible' && t.cutBy && t.cutMoving) {
+      marquee(t.cutBy, t.text);
     } else if (wide && !clipsX && o.ox === 'visible' && t.cutBy) {
       findings.push({ rule: 'text-clipped', level: 'fail', where: t.sel, message: `"${t.text}" is cut off by ${t.cutBy} (${o.sw}px of text in a ${o.cw}px box, no ellipsis)` });
     } else if (wide && !clipsX && o.ox === 'visible') {
