@@ -121,7 +121,10 @@ test('guard: requests to other hosts are blocked and reported; --allow-host lets
   assert.equal(hits, 0, 'the request left the browser');
   const w = a.findings.find((f) => f.rule === 'blocked');
   assert.ok(w, JSON.stringify(a.findings));
-  assert.match(w.message, new RegExp(`--allow-host ${host.replace('.', '\\.')}`));
+  // A local address is listed, but allowing it is never suggested (round 4, H-D).
+  assert.match(w.message, new RegExp(`local addresses \\(this machine or its network\\): ${host.replace(/\./g, '\\.')}`));
+  assert.doesNotMatch(w.message, /--allow-host/);
+  // Typed by the user as an IP and port, it is let through.
   const b = await check(r.file, { allowHosts: [host] });
   assert.ok(hits >= 1);
   assert.ok(!b.findings.some((f) => f.rule === 'blocked'));

@@ -261,7 +261,7 @@ test('H-C: prerendering is off in the pages app-taste opens', T, async () => {
   const origin = `http://127.0.0.1:${app.address().port}`;
   const ctx = await browser.newContext(CONTEXT_OPTIONS);
   try {
-    const g = new Guard();
+    const g = new Guard({ typed: [origin] }); // a local address is only fetched when the user typed it
     g.addOrigin(origin);
     await g.attach(ctx);
     const p = await ctx.newPage();
