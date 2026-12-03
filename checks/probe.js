@@ -308,6 +308,26 @@ export function probe(options) {
     y: s.overflowY === 'hidden' || s.overflowY === 'clip',
   });
   const visSet = new Set(vis);
+  // Elements whose endless move finishAnimations() stopped (marquees, tickers).
+  const moving = window.__appTasteMoving || null;
+
+  /**
+   * Text that overflows its own box sideways, with overflow visible, can still be cut by a
+   * clipping box further up (a <button style="overflow:hidden"> around a flex label). Returns
+   * that box's selector, or null when the text really does spill out where it can be seen.
+   */
+  function cutByAncestor(el) {
+    const r = el.getBoundingClientRect();
+    const textRight = r.left + el.scrollWidth;
+    let n = 0;
+    for (let a = el.parentElement; a && a !== document.body && n < 12; a = a.parentElement, n++) {
+      if (!clipsOf(cs(a)).x) continue;
+      const ar = a.getBoundingClientRect();
+      if (ar.left + a.clientLeft + a.clientWidth < textRight - 1) return sel(a);
+      return null;
+    }
+    return null;
+  }
 
   /**
    * Text cut off by a clipping box it is nested in, whatever sits between them (inline
@@ -332,6 +352,8 @@ export function probe(options) {
     let maxRight = right;
     let maxBottom = bottom;
     let seen = 0;
+    let movingCut = 0;
+    let stillCut = 0;
     const range = document.createRange();
     for (let n = walker.nextNode(); n && seen < 200 && !(cutX && cutY); n = walker.nextNode()) {
       const p = n.parentElement;
@@ -339,11 +361,13 @@ export function probe(options) {
       // A nearer clipping box between the text and this one owns that text.
       let between = false;
       let inl = true;
+      let mov = false;
       for (let a = p; a && a !== el; a = a.parentElement) {
         const as = cs(a);
         const ac = clipsOf(as);
         if ((ac.x || ac.y) && !/^inline/.test(as.display)) { between = true; break; }
         if (!/^inline/.test(as.display)) inl = false;
+        if (moving && moving.has(a)) mov = true;
       }
       if (between) continue;
       seen++;
@@ -353,6 +377,7 @@ export function probe(options) {
         const vertIn = q.bottom > top + 1 && q.top < bottom - 1;
         if (c.x && vertIn && q.left < right - 1 && q.right > right + 1) {
           cutX = true;
+          if (mov) movingCut++; else stillCut++;
           if (!inl) inlineOnly = false;
           maxRight = Math.max(maxRight, q.right);
         }
@@ -374,6 +399,7 @@ export function probe(options) {
       sel: sel(el), tag: el.tagName.toLowerCase(), text: txt.slice(0, 60), chars: 0, display: s.display,
       textShare: 1, hasTitle: hasTitleFor(el), fontSize: parseFloat(s.fontSize),
       box: { w: Math.round(r.width), h: Math.round(r.height) }, overflow: o,
+      moving: movingCut > 0 && !stillCut && !cutY,
     };
   }
 
@@ -415,6 +441,7 @@ export function probe(options) {
       longestWord: Math.max(...t.split(/\s+/).map((w) => w.length)),
       textShare: t.length / Math.max(1, (el.textContent || '').replace(/\s+/g, ' ').trim().length),
       overflow: overflowOf(el, s),
+      cutBy: s.overflowX === 'visible' && el.scrollWidth > el.clientWidth + 1 ? cutByAncestor(el) : null,
     });
     out.colors.text[s.color] = (out.colors.text[s.color] || 0) + 1;
     const fam = (s.fontFamily.split(',')[0] || '').replace(/["']/g, '').trim().toLowerCase();
@@ -448,6 +475,8 @@ export function probe(options) {
       color: ts.color, ink: ts.webkitTextFillColor || ts.color, stack: bgStack(el).stack, fill: null,
       skeleton: inSkeleton(el), fontSize: parseFloat(ts.fontSize) || parseFloat(s.fontSize),
       fontWeight: ts.fontWeight || s.fontWeight, disabled: isDisabled(el),
+      // ::placeholder { opacity } fades the placeholder text only (some CSS resets use it).
+      inkOpacity: ts !== s && ts.opacity !== '' ? Math.min(1, Math.max(0, parseFloat(ts.opacity))) : 1,
     });
   }
 
@@ -789,6 +818,12 @@ export function contentFingerprint() {
  */
 export async function finishAnimations(capMs) {
   const cap = capMs || 2000;
+  const MOVES = ['transform', 'translate', 'left', 'right', 'marginLeft', 'marginRight', 'insetInlineStart', 'insetInlineEnd', 'textIndent'];
+  const movesForever = (a) => {
+    try {
+      return !!(a.effect && a.effect.target && a.effect.getKeyframes().some((k) => MOVES.some((m) => k[m] !== undefined && k[m] !== 'none')));
+    } catch { return false; }
+  };
   const t0 = performance.now();
   const done = { finished: 0, stopped: 0, waitedMs: 0, still: false };
   const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -811,7 +846,12 @@ export async function finishAnimations(capMs) {
       let end = Infinity;
       try { end = a.effect ? a.effect.getComputedTiming().endTime : Infinity; } catch { /* treat as infinite */ }
       try {
-        if (Number.isFinite(end)) { a.finish(); done.finished++; } else { a.cancel(); done.stopped++; }
+        if (Number.isFinite(end)) { a.finish(); done.finished++; } else {
+          // An endless move (a marquee or ticker) is cut by its box on purpose: note it, so a
+          // cut-off measured with the move stopped is a warning, not a FAIL.
+          if (movesForever(a)) (window.__appTasteMoving ||= new WeakSet()).add(a.effect.target);
+          a.cancel(); done.stopped++;
+        }
         touched++;
       } catch { /* e.g. a zero playback rate */ }
     }
