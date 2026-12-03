@@ -30,6 +30,9 @@ Check options:
   --allow-host <hosts>   comma-separated hosts the page may also load from, e.g.
                          cdn.tailwindcss.com,fonts.googleapis.com. By default every request
                          outside the page's folder (or origin) is blocked and reported.
+                         host:port opens one port, a bare host every port. A local host
+                         (localhost, 127.0.0.1, 10.x, ...) needs a port, and only a local
+                         address you type here or in the URL is ever connected to.
   --no-sample            measure all rows of long tables and lists, up to 20,000 elements
                          (default: first 40, 10 through the middle and last 10 of any list
                          over 100 rows)
@@ -40,7 +43,8 @@ Check options:
   --no-stress            skip the long-text stress test
   --json                 print the full result as JSON instead of the report
 
-Exit codes: 0 no FAIL findings, 1 at least one FAIL, 2 could not run.
+Exit codes: 0 no FAIL findings, 1 at least one FAIL, 2 could not run (or could not
+check everything: the report says what).
 Screenshots are cut at 10,000px tall; the report says when.
 `;
 
@@ -114,15 +118,35 @@ async function main() {
     }
     if (args.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(formatReport(result) + '\n');
+    if (result.errors.length || stray.length) {
+      for (const m of stray) process.stderr.write(`app-taste: error inside the browser driver: ${m}\n`);
+      return 2;
+    }
     return counts(result.findings).fail > 0 ? 1 : 0;
   } catch (e) {
     if (e instanceof UsageError || e instanceof NoBrowserError || e instanceof OutDirError) {
       process.stderr.write(`app-taste: ${e.message}\n`);
       return 2;
     }
-    process.stderr.write(`app-taste: ${e.stack || e}\n`);
+    process.stderr.write(`app-taste: ${firstLine(e)}\n`);
+    if (process.env.APP_TASTE_DEBUG) process.stderr.write(`${e && e.stack}\n`);
     return 2;
   }
 }
 
-main().then((code) => { process.exitCode = code; });
+const firstLine = (e) => String((e && e.message) || e).split('\n')[0].slice(0, 300);
+
+// A promise rejected inside Playwright where nothing waits for it would otherwise end the
+// process with a stack trace and exit code 1, which means "a FAIL was found". Note it, let the
+// run finish and write its report, and exit 2. Anything thrown and not caught exits 2 at once.
+const stray = [];
+process.on('unhandledRejection', (e) => { stray.push(firstLine(e)); });
+process.on('uncaughtException', (e) => {
+  process.stderr.write(`app-taste: ${firstLine(e)}\n`);
+  process.exit(2);
+});
+
+main().then((code) => { process.exitCode = code; }, (e) => {
+  process.stderr.write(`app-taste: ${firstLine(e)}\n`);
+  process.exitCode = 2;
+});

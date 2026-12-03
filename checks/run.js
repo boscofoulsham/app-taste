@@ -237,9 +237,28 @@ async function pageShot(page) {
 const CHROMIUM_FILE_BLOCK = /Not allowed to load local resource: (\S+)/;
 
 /**
+ * page.goto, following a redirect. guard.js fetches each redirect hop itself and, for a page
+ * load, aborts the first navigation and starts a new one at the last hop's URL; this waits for
+ * that one. Throws like page.goto when nothing could be loaded.
+ */
+async function gotoFollowing(page, guard, url) {
+  try {
+    return await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+  } catch (e) {
+    const next = guard.followed(page);
+    if (!next) throw e;
+    const resp = await next;
+    if (!resp) throw e;
+    return resp;
+  }
+}
+
+/**
  * Run every check. Returns a plain object (also written as report.json).
  * opts: { states, widths, out, force, wait, waitFor, screenshots, stress, browser, cwd,
  *         anyStateUrl, allowHosts, root, sample, strict }
+ * Tests only: opts.resolve (a stub DNS resolver) and opts.kindOf (which addresses count as
+ * local); see guard.js and fetch.js.
  * When screenshots are on, the output folder stays locked until result.out.release() (the
  * CLI calls it after writing the report) or the process exits.
  */
@@ -271,7 +290,7 @@ export async function runCheck(target, opts = {}) {
   const refusedAll = [];
   for (const st of states) {
     try {
-      st.guard = new Guard({ allowHosts: opts.allowHosts || [], blocked: refusedAll });
+      st.guard = new Guard({ allowHosts: opts.allowHosts || [], typed: [resolved.url], blocked: refusedAll, resolve: opts.resolve, kindOf: opts.kindOf });
     } catch (e) {
       throw new UsageError(e.message);
     }
@@ -350,18 +369,22 @@ export async function runCheck(target, opts = {}) {
   };
   const probeOpts = { sample: opts.sample !== false };
 
+  // Errors in app-taste or the browser (not in the page): the run goes on to the next state
+  // and width, the report says what couldn't be checked, and the CLI exits 2.
+  const errors = [];
   try {
-    for (const st of states) {
+    pages: for (const st of states) {
       for (const w of widths) {
-        const context = await browser.newContext({
-          viewport: { width: w, height: HEIGHT_FOR[w] || 900 },
-          deviceScaleFactor: 1,
-          reducedMotion: 'reduce',
-          ...CONTEXT_OPTIONS,
-        });
+        let context = null;
         // Requests this page tried to make outside its folder or origin.
         const refused = [];
         try {
+          context = await browser.newContext({
+            viewport: { width: w, height: HEIGHT_FOR[w] || 900 },
+            deviceScaleFactor: 1,
+            reducedMotion: 'reduce',
+            ...CONTEXT_OPTIONS,
+          });
           const guard = st.guard;
           await guard.attach(context, (b) => refused.push(b));
           const page = await context.newPage();
@@ -375,6 +398,9 @@ export async function runCheck(target, opts = {}) {
           // Fail closed: the page (and every frame in it) must still be where we sent it.
           const leftHome = () => {
             const nav = refused.find((b) => b.mainFrame);
+            if (nav && nav.why === 'local address') {
+              return `${nav.host} is at ${nav.address}, a ${nav.addressKind} address. app-taste only connects to a local address you typed as an IP or localhost (http://127.0.0.1:<port>/ or http://localhost:<port>/)`;
+            }
             if (nav) return `tried to leave for ${nav.url}, which was blocked`;
             let now = page.url();
             try {
@@ -392,7 +418,7 @@ export async function runCheck(target, opts = {}) {
 
           let resp;
           try {
-            resp = await page.goto(st.load, { waitUntil: 'load', timeout: 30000 });
+            resp = await gotoFollowing(page, guard, st.load);
           } catch (e) {
             const left = leftHome();
             if (left) notChecked(left);
@@ -458,16 +484,16 @@ export async function runCheck(target, opts = {}) {
               if (out && fresh.length) await save(page, `default-${w}-longtext.png`, st.name, w);
             }
           }
+        } catch (e) {
+          errors.push({ state: st.name, width: w, message: String((e && e.message) || e).split('\n')[0].slice(0, 300) });
+          if (!browser.isConnected()) break pages;
         } finally {
-          await context.close();
+          if (context) await context.close().catch(() => {});
         }
       }
     }
-  } catch (e) {
-    release();
-    throw e;
   } finally {
-    if (own) await browser.close();
+    if (own) await browser.close().catch(() => {});
   }
 
   if (baseData) add(checkStates(manifest, baseData, fingerprints), 'all', null);
@@ -489,6 +515,7 @@ export async function runCheck(target, opts = {}) {
     coverage,
     animations,
     blocked: refusedAll.length,
+    errors,
     strict: !!opts.strict,
     browser: via,
     findings,

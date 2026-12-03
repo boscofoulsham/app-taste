@@ -4,8 +4,11 @@
 // error while deciding aborts the request.
 //
 // Allowed requests are not let through to the browser's own network: app-taste fetches them
-// in Node (route.fetch, redirects not followed, so each hop is checked again) and hands the
-// response to the browser (route.fulfill). The browser itself has no network (browser.js), so
+// in Node (fetch.js: the host is resolved once, every address is checked, and the connection
+// is pinned to what was checked, so a host that resolves, or rebinds, to this machine or the
+// LAN is refused unless the user typed it as an IP or localhost). Redirects are not followed
+// by the fetch, so each hop is checked again. The response is handed to the browser
+// (route.fulfill). The browser itself has no network (browser.js), so
 // a request that never reaches the route (a SharedWorker's, a prerender, a WebSocket opened
 // in a worker, WebRTC) has nowhere to go. WebSockets are never connected (see attach()).
 // SharedWorker and WebRTC are also switched off, so they fail at once. Chromium doesn't
@@ -22,7 +25,8 @@
 // to load local resource"), and `*.localhost` is a secure context, like file://.
 //
 // Playwright docs: https://playwright.dev/docs/api/class-browsercontext#browser-context-route
-//                  https://playwright.dev/docs/api/class-route#route-fetch (maxRedirects)
+//                  https://playwright.dev/docs/api/class-route#route-fulfill
+//                  https://playwright.dev/docs/api/class-frame#frame-goto
 //                  https://playwright.dev/docs/api/class-browsercontext#browser-context-route-web-socket
 //                  https://playwright.dev/docs/api/class-websocketroute (mocked when connectToServer isn't called)
 //                  https://playwright.dev/docs/service-workers-experimental (serviceWorkers: 'block')
@@ -32,6 +36,8 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fetchChecked, LocalAddressError } from './fetch.js';
+import { isLocalLiteral, localKind } from './address.js';
 
 export const FILE_HOST = 'app-taste.localhost';
 
@@ -78,26 +84,70 @@ function typeFor(path, body) {
   return t + '; charset=utf-8';
 }
 
-/** "host" or "host:port", lower case; throws on anything else. */
+/**
+ * One --allow-host entry: { host, hostname, port }, port null for every port. Host names are
+ * lower case without a trailing dot. An IP must be written the way the browser writes it
+ * (127.0.0.1, [::1]): other spellings (127.1, 2130706433, 0x7f000001, [::ffff:127.0.0.1])
+ * would never match a request, so they are refused with the right spelling. A local host
+ * (localhost, or an IP on this machine or the LAN) must name its port, since allowing every
+ * port on it would open every service there. Throws on anything else.
+ */
 export function parseAllowHost(s) {
-  const h = String(s).trim().toLowerCase();
-  if (!/^[a-z0-9.-]+(:\d{1,5})?$|^\[[0-9a-f:.]+\](:\d{1,5})?$/.test(h)) throw new Error(`--allow-host takes host names like fonts.googleapis.com or localhost:8000, not "${s}"`);
-  if (h.replace(/:\d+$/, '').replace(/\.$/, '') === FILE_HOST) throw new Error(`--allow-host can't name ${FILE_HOST}, the name app-taste serves files at`);
-  return h;
+  const raw = String(s).trim();
+  const m = /^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(raw);
+  const bad = () => new Error(`--allow-host takes host names like fonts.googleapis.com or localhost:8000, not "${s}"`);
+  if (!m) throw bad();
+  let canon;
+  try { canon = new URL(`http://${m[1]}/`).hostname.replace(/\.$/, ''); } catch { throw bad(); }
+  const typed = m[1].toLowerCase().replace(/\.$/, '');
+  if (!canon) throw bad();
+  const port = m[2] === undefined ? null : Number(m[2]);
+  if (port !== null && (port < 1 || port > 65535)) throw new Error(`--allow-host ${raw}: ${m[2]} is not a port`);
+  const withPort = (h) => h + (port === null ? '' : `:${port}`);
+  if (canon !== typed) throw new Error(`--allow-host ${raw}: write that address as ${withPort(canon)}, the way the browser writes it`);
+  if (canon === FILE_HOST) throw new Error(`--allow-host can't name ${FILE_HOST}, the name app-taste serves files at`);
+  if (port === null && isLocalLiteral(canon)) {
+    throw new Error(`--allow-host ${raw} would open every port on a local address; name the one the page needs, e.g. ${canon}:8000`);
+  }
+  return { host: withPort(canon), hostname: canon, port };
 }
+
+const defaultPort = (protocol) => (protocol === 'https:' || protocol === 'wss:' ? 443 : 80);
+const bareHost = (h) => String(h).toLowerCase().replace(/\.$/, '');
 
 export class Guard {
   /**
    * @param {object} o
    * @param {string[]} [o.allowHosts]  extra hosts any page may load from (--allow-host)
+   * @param {string[]} [o.typed]  URLs the user typed (the target). A local address is only
+   *   connected to when its host was typed there or in allowHosts, as an IP or localhost.
    * @param {object[]} [o.blocked]  list to record refusals in (shared between guards)
+   * @param {Function} [o.resolve]  hostname -> Promise<[{address, family}]> (tests: a stub resolver)
+   * @param {Function} [o.kindOf]  address -> local kind or null (tests only)
    */
-  constructor({ allowHosts = [], blocked = [] } = {}) {
+  constructor({ allowHosts = [], typed = [], blocked = [], resolve, kindOf = localKind } = {}) {
     this.origin = `http://${FILE_HOST}`;
     this.roots = []; // real folders served at this.origin
     this.origins = new Set(); // http(s) origins that may be loaded (the target's, trusted states')
     this.allowHosts = allowHosts.map(parseAllowHost);
+    this.typed = new Set(this.allowHosts.map((h) => h.hostname));
+    for (const t of typed) {
+      try {
+        const u = new URL(t);
+        if (/^https?:$/.test(u.protocol)) this.typed.add(bareHost(u.hostname));
+      } catch { /* not a URL: nothing typed */ }
+    }
     this.blocked = blocked; // { url, host, kind, why }
+    this.resolve = resolve;
+    this.kindOf = kindOf;
+    this.ready = new Map(); // final responses of redirected navigations, by URL, used once
+    this.follows = new WeakMap(); // page -> the main-frame navigation a redirect started
+  }
+
+  /** May app-taste connect to this host if it is local? Only if the user typed it as an IP or localhost. */
+  localOk(hostname) {
+    const h = bareHost(hostname);
+    return this.typed.has(h) && isLocalLiteral(h);
   }
 
   /**
@@ -159,7 +209,9 @@ export class Guard {
     const origin = `${httpish}//${u.host}`;
     if (origin === this.origin) return u.protocol === httpish; // no sockets to the made-up origin
     if (this.origins.has(origin)) return true;
-    return this.allowHosts.some((h) => h === u.host || h === u.hostname);
+    const hostname = bareHost(u.hostname);
+    const port = u.port ? Number(u.port) : defaultPort(u.protocol);
+    return this.allowHosts.some((h) => h.hostname === hostname && (h.port === null || h.port === port));
   }
 
   /** Is a frame's current URL one we allowed (or an empty or error frame)? */
@@ -209,38 +261,103 @@ export class Guard {
 
   /**
    * Fetch an allowed request in Node and hand the answer to the browser. Redirects are
-   * followed here, one hop at a time, and each hop is checked like a new request: a redirect
-   * the browser followed itself would skip the route (Playwright only routes the first URL)
-   * and fail, since the browser has no network. A page load that redirects is sent to the new
-   * URL as a new navigation, which is routed again; Playwright replays HAR redirects the same
-   * way (Route._redirectNavigationRequest, playwright-core 1.65).
+   * followed here, one hop at a time, and each hop is checked like a new request (its host
+   * allowed, its addresses not local): a redirect the browser followed itself would skip the
+   * route (Playwright only routes the first URL) and fail, since the browser has no network.
+   * A request that isn't a page load gets the last hop's answer at its first URL. A page or
+   * frame load that redirects is aborted and its frame sent to the last URL with frame.goto(),
+   * a new navigation that comes back through the route and is answered with the response
+   * already fetched, so the page sees the URL it really ended up at.
    */
   async forward(route, req, onBlock) {
     const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : FETCH_TIMEOUT;
     const nav = req.isNavigationRequest();
     let url = req.url();
-    let over = {};
+    const ready = nav && this.ready.get(noHash(url));
+    if (ready) {
+      this.ready.delete(noHash(url));
+      return route.fulfill(ready);
+    }
+    let method = req.method();
+    let headers = await req.allHeaders();
+    let body = req.postDataBuffer();
     for (let hop = 0; hop <= MAX_HOPS; hop++) {
-      const response = await route.fetch({ ...over, maxRedirects: 0, timeout });
-      const status = response.status();
-      const location = status >= 300 && status < 400 ? response.headers().location : null;
-      if (!location) return route.fulfill({ response });
+      let res;
+      try {
+        res = await fetchChecked(url, {
+          method, headers, body, timeout, localOk: this.localOk(new URL(url).hostname), resolve: this.resolve, kindOf: this.kindOf,
+        });
+      } catch (e) {
+        if (!(e instanceof LocalAddressError)) throw e; // handle() aborts it as failed
+        this.note(onBlock, {
+          url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'local address', address: e.address, addressKind: e.kind,
+        });
+        return route.abort('blockedbyclient');
+      }
+      const answer = { status: res.status, headers: res.headers, body: res.body };
+      const location = res.status >= 300 && res.status < 400 ? res.headers.location : null;
+      if (!location) {
+        if (hop === 0 || !nav) return route.fulfill(answer);
+        return this.follow(route, req, url, answer);
+      }
       const next = new URL(location, url).href;
       const toFiles = new URL(next).origin === this.origin;
       if (!this.allowed(next) || (toFiles && !nav)) {
         this.note(onBlock, { url: this.displayUrl(next), host: toFiles ? 'file' : hostOf(next), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'a redirect to outside' });
         return route.abort('blockedbyclient');
       }
-      if (nav) {
-        if (typeof route._redirectNavigationRequest !== 'function') return route.abort('failed');
-        return route._redirectNavigationRequest(next);
-      }
+      // A page load sent into the served folder: the new navigation is answered from disk.
+      if (toFiles) return this.follow(route, req, next, null);
       // 303, and 301/302 after a POST, become a GET without a body, as in a browser.
-      const toGet = status === 303 || ((status === 301 || status === 302) && req.method() === 'POST');
-      over = { url: next, ...(toGet ? { method: 'GET', postData: '' } : {}) };
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
+        method = 'GET';
+        body = null;
+        headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^content-/i.test(k)));
+      }
+      // Credentials the page sent are for the first origin only.
+      if (new URL(next).origin !== new URL(url).origin) {
+        headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(cookie|authorization)$/i.test(k)));
+      }
       url = next;
     }
     return route.abort('failed');
+  }
+
+  /**
+   * Send a redirected navigation's frame to where it ended up. The current navigation is
+   * aborted and frame.goto() starts a new one, which the route answers with `answer` (or from
+   * disk, for the served folder). For the main frame the promise is kept for followed(page),
+   * so whoever started the first navigation can wait for this one instead.
+   */
+  async follow(route, req, url, answer) {
+    if (answer) {
+      if (this.ready.size > 20) this.ready.clear();
+      this.ready.set(noHash(url), answer);
+    }
+    const frame = req.frame();
+    let done;
+    const settled = new Promise((r) => { done = r; });
+    let page = null;
+    try {
+      page = frame.page();
+      if (!frame.parentFrame()) this.follows.set(page, settled);
+    } catch { /* a frame without a page */ }
+    try {
+      await route.abort('aborted');
+    } finally {
+      try {
+        frame.goto(url).then((r) => done(r), () => done(null));
+      } catch {
+        done(null);
+      }
+    }
+  }
+
+  /** The main-frame navigation a redirect started on this page, once (null if none). */
+  followed(page) {
+    const p = this.follows.get(page) || null;
+    this.follows.delete(page);
+    return p;
   }
 
   async serve(route, u, req, onBlock) {
@@ -266,6 +383,9 @@ export class Guard {
   }
 }
 
+// A request's URL never carries the fragment; a redirect's Location may.
+const noHash = (url) => url.split('#')[0];
+
 function hostOf(url) {
   try { return new URL(url).host; } catch { return '?'; }
 }
@@ -283,25 +403,37 @@ function isMainFrame(req) {
   }
 }
 
+/** The host name in "host" or "host:port" (IPv6 in brackets kept). */
+function hostnameOf(host) {
+  try { return new URL(`http://${host}/`).hostname; } catch { return String(host); }
+}
+
 /**
- * One line about what was refused, for the report. File paths outside the folder and other
- * hosts get different advice.
+ * One line about what was refused, for the report. File paths outside the folder, other
+ * hosts and local addresses get different advice. Allowing a local address is never
+ * suggested: a page asking for one is the case app-taste exists to stop.
  */
 export function blockedSummary(blocked) {
   if (!blocked.length) return null;
   const files = new Map();
   const hosts = new Map();
+  const local = new Map();
   for (const b of blocked) {
-    const m = b.host === 'file' ? files : hosts;
-    const k = b.host === 'file' ? b.url.replace(/^file:\/\//, '') : b.host;
+    let m;
+    let k;
+    if (b.host === 'file') { m = files; k = b.url.replace(/^file:\/\//, ''); } else if (b.why === 'local address') { m = local; k = `${b.host} (at ${b.address})`; } else if (isLocalLiteral(hostnameOf(b.host))) { m = local; k = b.host; } else { m = hosts; k = b.host; }
     m.set(k, (m.get(k) || 0) + 1);
   }
   const list = (m) => [...m].slice(0, 4).map(([k, n]) => (n > 1 ? `${k} (x${n})` : k)).join(', ') + (m.size > 4 ? ', ...' : '');
   const parts = [];
   if (hosts.size) parts.push(`other hosts: ${list(hosts)}`);
+  if (local.size) parts.push(`local addresses (this machine or its network): ${list(local)}`);
   if (files.size) parts.push(`files outside the page's folder: ${list(files)}`);
   const advice = [];
   if (hosts.size) advice.push(`--allow-host ${[...hosts.keys()].filter((h) => /^[a-z0-9.[\]:-]+$/i.test(h)).slice(0, 4).join(',') || '<host>'} if you trust ${hosts.size > 1 ? 'them' : 'it'}`);
   if (files.size) advice.push('--root <folder> to serve a parent folder');
-  return `blocked ${blocked.length} request(s) to ${parts.join('; ')}. The screen may look different from in a browser. Pass ${advice.join(', or ')}`;
+  let line = `blocked ${blocked.length} request(s) to ${parts.join('; ')}. The screen may look different from in a browser.`;
+  if (advice.length) line += ` Pass ${advice.join(', or ')}.`;
+  if (local.size) line += ' Local addresses stay blocked: the page you check has no need to reach other services on your machine or network.';
+  return line;
 }

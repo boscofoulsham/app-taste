@@ -52,6 +52,13 @@ export function formatReport(result, { cwd = process.cwd() } = {}) {
     lines.push(`screenshots: ${rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : result.outDir}/`);
   }
   lines.push(`result: ${fails.length} fail, ${warns.length} warn`);
+  const errors = result.errors || [];
+  if (errors.length) {
+    lines.push('');
+    for (const e of errors.slice(0, PER_RULE)) lines.push(`ERROR could not check ${e.state ? `${e.state} ` : ''}${e.width ? `@${e.width}` : ''}: ${e.message}`.replace(/check :/, 'check:'));
+    if (errors.length > PER_RULE) lines.push(`ERROR ...and ${errors.length - PER_RULE} more (see report.json)`);
+    lines.push('This is an error in app-taste or the browser, not in the page; the results above are incomplete.');
+  }
 
   for (const [label, list] of [['FAIL', fails], ['WARN', warns]]) {
     if (!list.length) continue;
