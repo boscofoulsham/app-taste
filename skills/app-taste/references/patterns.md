@@ -7,7 +7,7 @@ Load the section you need. Numbers assume regular density; scale them with the t
 The table is usually the main object. Treat it as the design, not as a container for data.
 
 - **Alignment.** Text and dates left. Numbers, money and percentages right, with `font-variant-numeric: tabular-nums` so digits line up. Header cells align with their column's content.
-- **Header.** `<th scope="col">`, sentence case, same size as body text in a medium weight or a muted colour. Keep it visible on scroll: `position: sticky; top: 0` with a background.
+- **Header.** `<th scope="col">`, sentence case, same size as body text in a medium weight or a muted colour. Keep it visible on scroll: `position: sticky; top: 0` with a background. Inside an `overflow-x: auto` wrapper the header sticks to the wrapper, not the page, so it scrolls away with the rows. Either give the wrapper a `max-height` and `overflow: auto` so it scrolls both ways, or only make the header sticky at widths where the table doesn't need the wrapper.
 - **Rows.** Height from the density table. A 1px divider between rows; no zebra stripes and no card per row. Hover tints the row slightly.
 - **Columns.** The identifying column (name, title, number) comes first and is the link to the detail page. Put the status column near it. Fix widths for short known values (status, dates, amounts) and let the name column take the rest.
 - **Long values.** Truncate in the middle of the layout with `text-overflow: ellipsis` plus a `title` with the full value, or let it wrap to two lines. Never let it push the table wider than its container.

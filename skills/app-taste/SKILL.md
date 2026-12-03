@@ -2,7 +2,7 @@
 name: app-taste
 description: Build app screens (dashboards, settings and billing pages, admin tables, forms, onboarding steps, empty, loading and error states) that look designed rather than AI-generated, then check them in a real browser with npx app-taste check. Use when building or changing a screen people work in, such as anything behind a login with tables, forms, filters, navigation or account settings. Not for landing pages or marketing sites.
 license: MIT
-compatibility: The check step needs Node 20+ and Chromium (npx playwright-core install chromium, or an installed Google Chrome). The design procedure works in any agent.
+compatibility: The check step needs Node 22+ and Chromium (npx playwright-core install chromium, or an installed Google Chrome). The design procedure works in any agent.
 metadata:
   version: "0.1.0"
   repository: "https://github.com/boscofoulsham/app-taste"

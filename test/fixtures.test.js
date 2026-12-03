@@ -133,6 +133,29 @@ test('long-text stress finds layouts that only break with longer content', async
   }
 });
 
+test('a static feature list and a search-only form need no data states; a list of records does', async () => {
+  const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const d = mkdtempSync(join(tmpdir(), 'app-taste-regions-'));
+  try {
+    const page = (body) => `<!doctype html><html lang="en"><head><title>t</title></head><body style="font:14px/20px Arial;margin:24px;color:#18181b">${body}</body></html>`;
+    const statesFindings = async (name, body) => {
+      writeFileSync(join(d, name), page(body));
+      const r = await runCheck(join(d, name), { browser, screenshots: false, stress: false, widths: [1280] });
+      return r.findings.filter((f) => f.rule === 'states');
+    };
+    const features = '<h1>Pro plan</h1><ul><li>Unlimited projects</li><li>Priority support</li><li>Audit log</li></ul>';
+    const search = '<form role="search"><label for="q">Search</label> <input id="q" type="search"> <button>Search</button></form>';
+    assert.deepEqual(await statesFindings('static.html', features + search), []);
+    const records = '<h1>Invoices</h1><ul><li><a href="/i/1">INV-1</a> <time>1 Dec</time></li><li><a href="/i/2">INV-2</a> <time>2 Dec</time></li><li><a href="/i/3">INV-3</a> <time>3 Dec</time></li></ul>';
+    const s = await statesFindings('records.html', records);
+    assert.equal(s.length, 1);
+    assert.match(s[0].message, /empty, loading, error, one, many/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
 // The CSS Color 4 -> sRGB maths in checks/color.js, checked against what Chromium itself paints:
 // fill a 1x1 sRGB canvas with each colour and read the pixel back. Covers Tailwind v4 / shadcn
 // oklch() palette values, out-of-gamut colours (clipped per channel), and every color() space.
