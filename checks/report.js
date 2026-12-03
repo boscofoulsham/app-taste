@@ -69,10 +69,15 @@ export function formatReport(result, { cwd = process.cwd() } = {}) {
       if (items.length > PER_RULE) lines.push(`${label} ${rule}: ...and ${items.length - PER_RULE} more like this (see report.json)`);
     }
   }
-  if (result.contrastSkipped) {
-    lines.push('');
-    lines.push(`note: ${result.contrastSkipped} text element(s) sit on an image or an unparsed colour, so their contrast was not measured.`);
+  const notes = [];
+  if (result.contrastSkipped && !result.strict) {
+    notes.push(`note: ${result.contrastSkipped} text element(s) sit on an image or an unreadable colour, so their contrast was not measured.`);
   }
+  const cut = (result.coverage && result.coverage.shotsCut) || [];
+  if (cut.length) {
+    notes.push(`note: the page is ${cut[0].height.toLocaleString('en-US')}px tall; screenshots stop at 10,000px (${cut.map((c) => c.name).slice(0, 3).join(', ')}${cut.length > 3 ? ', ...' : ''}). The checks measure the live page, not the screenshot.`);
+  }
+  if (notes.length) lines.push('', ...notes);
   lines.push('');
   if (fails.length || warns.length) {
     lines.push('Next: fix every FAIL and re-run. For each WARN, fix it or say in one line why it stays.');

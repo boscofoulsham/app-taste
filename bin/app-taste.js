@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runCheck, UsageError } from '../checks/run.js';
+import { runCheck, UsageError, OutDirError } from '../checks/run.js';
 import { formatReport, counts } from '../checks/report.js';
 import { NoBrowserError } from '../checks/browser.js';
 
@@ -20,7 +20,13 @@ Check options:
                          For page.html, page.states.json next to it is used automatically.
   --widths 375,768,1280  viewport widths (default 375,768,1280)
   --out <dir>            where screenshots and report go (default .app-taste/<name>)
-  --force                allow writing into a non-empty --out folder app-taste didn't create
+  --force                allow adding files to a non-empty --out folder app-taste didn't
+                         create. It still never deletes or overwrites a file it didn't write.
+  --any-state-url        let the states file point outside the page's origin (or, for a
+                         file, outside its folder). Off by default.
+  --no-sample            measure every row of long tables and lists (default: first 40,
+                         10 through the middle and last 10 of any list over 100 rows)
+  --strict               anything not measured (sampled rows, contrast on images) is a FAIL
   --wait <ms>            extra wait after load (default 150)
   --wait-for <selector>  wait for this selector before measuring
   --no-screenshots       measure only, write nothing
@@ -28,6 +34,7 @@ Check options:
   --json                 print the full result as JSON instead of the report
 
 Exit codes: 0 no FAIL findings, 1 at least one FAIL, 2 could not run.
+Screenshots are cut at 10,000px tall; the report says when.
 `;
 
 function parseArgs(argv) {
@@ -45,6 +52,9 @@ function parseArgs(argv) {
       if (args.widths.some((n) => !Number.isFinite(n) || n < 200 || n > 4000)) throw new UsageError('--widths takes numbers between 200 and 4000, e.g. 375,768,1280');
     } else if (a === '--out') args.out = val();
     else if (a === '--force') args.force = true;
+    else if (a === '--any-state-url') args.anyStateUrl = true;
+    else if (a === '--no-sample') args.sample = false;
+    else if (a === '--strict') args.strict = true;
     else if (a === '--wait') {
       args.wait = parseInt(val(), 10);
       if (!Number.isFinite(args.wait) || args.wait < 0) throw new UsageError('--wait takes a number of milliseconds');
@@ -85,15 +95,15 @@ async function main() {
   }
   try {
     const result = await runCheck(target, args);
-    if (result.outDir) {
-      writeFileSync(join(result.outDir, 'report.json'), JSON.stringify(result, null, 2) + '\n');
-      writeFileSync(join(result.outDir, 'report.md'), formatReport(result) + '\n');
+    if (result.out) {
+      result.out.write('report.json', JSON.stringify(result, null, 2) + '\n');
+      result.out.write('report.md', formatReport(result) + '\n');
     }
     if (args.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(formatReport(result) + '\n');
     return counts(result.findings).fail > 0 ? 1 : 0;
   } catch (e) {
-    if (e instanceof UsageError || e instanceof NoBrowserError) {
+    if (e instanceof UsageError || e instanceof NoBrowserError || e instanceof OutDirError) {
       process.stderr.write(`app-taste: ${e.message}\n`);
       return 2;
     }

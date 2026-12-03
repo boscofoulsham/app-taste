@@ -69,7 +69,8 @@ test('a page with problems exits 1 and writes screenshots and a report', async (
   assert.equal(r.code, 1, r.err);
   assert.match(r.out, /result: 1 fail/);
   assert.match(r.out, /FAIL contrast: "Last synced 4 minutes ago from Stripe" is #a1a1aa on #ffffff/);
-  const out = join(cwd, '.app-taste', 'contrast-bad');
+  // A file outside the working folder is named after its folder and itself.
+  const out = join(cwd, '.app-taste', 'fixtures-contrast-bad');
   const files = readdirSync(out);
   for (const f of ['default-375.png', 'default-768.png', 'default-1280.png', 'report.md', 'report.json', '.app-taste-output']) {
     assert.ok(files.includes(f), `missing ${f} in ${files}`);

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   checkContrast, checkTargets, checkOverflow, checkHorizontal, onScale, checkSpacing,
   checkType, checkPalette, checkTells, checkA11y, checkFocus, checkStates, requiredStates, newFindings,
+  checkCoverage, paintStack,
 } from '../checks/rules.js';
+import { parseColor, toHex } from '../checks/color.js';
 
 const text = (over = {}) => ({
   sel: 'p', tag: 'p', text: 'Hello', chars: 5, color: 'rgb(24, 24, 27)', bgLayers: ['rgb(255, 255, 255)'],
@@ -36,10 +38,67 @@ test('contrast: measures against every gradient stop and skips photos', () => {
   const m = checkContrast([onCard]).findings[0].message;
   assert.doesNotMatch(m, /#c4b5fd on #c4b5fd/);
   assert.match(m, /on #e[0-9a-f]{5}/);
-  const onPhoto = text({ bgImage: 'url("hero.jpg")' });
+  const onPhoto = text({ bgImage: 'url("hero.jpg")', bgLayers: ['rgba(0, 0, 0, 0)'] });
   const r = checkContrast([onPhoto]);
   assert.equal(r.findings.length, 0);
   assert.equal(r.skipped, 1);
+});
+
+test('contrast: no rounding, as WCAG says (4.4957:1 fails, 4.54:1 passes)', () => {
+  const r = checkContrast([text({ color: 'rgb(100, 123, 125)' })]);
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0].message, /4\.496:1, needs 4\.5:1/);
+  assert.equal(checkContrast([text({ color: 'rgb(118, 118, 118)' })]).findings.length, 0);
+});
+
+test('contrast: oklch text and backgrounds are measured (Tailwind v4 gray-400 on white fails)', () => {
+  const r = checkContrast([text({ color: 'oklch(0.707 0.022 261.325)', stack: [{ bg: 'oklch(1 0 0)', image: null, opacity: 1 }] })]);
+  assert.equal(r.skipped, 0);
+  assert.match(r.findings[0].message, /#99a1af on #ffffff = 2\.60:1/);
+});
+
+test('contrast: opacity on an ancestor fades the whole group, including an opaque card inside it', () => {
+  const stack = [
+    { bg: 'rgba(0, 0, 0, 0)', image: null, opacity: 1 }, // p
+    { bg: 'rgb(255, 255, 255)', image: null, opacity: 1 }, // .card
+    { bg: 'rgba(0, 0, 0, 0)', image: null, opacity: 0.3 }, // section.locked
+    { bg: 'rgb(255, 255, 255)', image: null, opacity: 1 }, // body
+  ];
+  const r = checkContrast([text({ color: 'rgb(24, 24, 27)', stack })]);
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0].message, /= 1\.9\d:1/);
+  // Composited by hand: 0.3 * #18181b + 0.7 * white.
+  assert.equal(toHex(paintStack(stack.map((e) => ({ ...e, bgColor: parseColor(e.bg) })), parseColor('rgb(24, 24, 27)'))), '#bababb');
+});
+
+test('contrast: invisible text is exempt; gradient-clipped text is a WARN to check by eye', () => {
+  const skeleton = text({ color: 'rgba(0, 0, 0, 0)', stack: [{ bg: 'rgb(228, 228, 231)', image: null, opacity: 1 }] });
+  const sameColour = text({ color: 'rgb(228, 228, 231)', skeleton: true, stack: [{ bg: 'rgb(228, 228, 231)', image: null, opacity: 1 }] });
+  const r = checkContrast([skeleton, sameColour]);
+  assert.equal(r.findings.length, 0);
+  assert.equal(r.invisible, 2);
+  // The same 1:1 text outside a skeleton is a real bug.
+  assert.equal(checkContrast([{ ...sameColour, skeleton: false }]).findings.length, 1);
+  const white = { bg: 'rgb(255, 255, 255)', image: null, opacity: 1 };
+  const pale = text({ color: 'rgba(0, 0, 0, 0)', fill: { image: 'linear-gradient(90deg, rgb(244, 114, 182), rgb(253, 224, 71))', bg: 'rgba(0, 0, 0, 0)' }, stack: [white] });
+  const g = checkContrast([pale]).findings;
+  assert.equal(g.length, 1);
+  assert.equal(g[0].level, 'warn');
+  assert.match(g[0].message, /check it by eye/);
+  const dark = text({ color: 'rgba(0, 0, 0, 0)', fill: { image: 'linear-gradient(90deg, rgb(30, 58, 138), rgb(29, 78, 216))', bg: 'rgba(0, 0, 0, 0)' }, stack: [white] });
+  assert.equal(checkContrast([dark]).findings.length, 0);
+});
+
+test('coverage: sampled rows are reported, and are a FAIL only with --strict', () => {
+  const cov = { sampled: [{ sel: 'tbody', kept: 60, total: 5000 }], sampledElements: 19760, overCap: 0 };
+  const plain = checkCoverage(cov, 0);
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].level, 'warn');
+  assert.match(plain[0].message, /60 of 5,000 rows in tbody/);
+  assert.match(plain[0].message, /19,760 element/);
+  const strict = checkCoverage(cov, 3, { strict: true });
+  assert.deepEqual(strict.map((f) => f.level), ['fail', 'fail']);
+  assert.equal(checkCoverage({ sampled: [], sampledElements: 0, overCap: 0 }, 2).length, 0);
 });
 
 test('targets: undersized and crowded fails, undersized with room passes (WCAG 2.5.8 spacing)', () => {
@@ -49,6 +108,40 @@ test('targets: undersized and crowded fails, undersized with room passes (WCAG 2
   assert.equal(checkTargets([t(0, 0, 32, 32), t(34, 0, 32, 32)], 1280).length, 0);
   // inline links inside a sentence are exempt
   assert.equal(checkTargets([t(0, 0, 30, 14, { inline: true }), t(32, 0, 30, 14, { inline: true })], 1280).length, 0);
+});
+
+// WCAG 2.2 SC 2.5.8 exceptions: https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html
+const tg = (x, y, w, h, extra = {}) => ({ sel: `t${x},${y}`, tag: 'button', x, y, w, h, inline: false, disabled: false, ...extra });
+const tapFails = (list) => checkTargets(list, 1280).filter((f) => f.rule === 'tap-target');
+
+test('targets: spacing exception is a 24px circle against other targets (kills the T/4 mutant)', () => {
+  // 16x16 icon, centre (8,8). A big button whose edge is 12px from that centre: the circle
+  // (radius 12) only touches it, so the icon passes.
+  assert.equal(tapFails([tg(0, 0, 16, 16), tg(20, -12, 100, 40)]).length, 0);
+  // Edge 8px from the centre: inside the circle. Fails with "< T / 2"; a "< T / 4" mutant would pass it.
+  assert.equal(tapFails([tg(0, 0, 16, 16), tg(16, -12, 100, 40)]).length, 1);
+  // Two undersized targets: their circles must not intersect (centres 24px apart is fine).
+  assert.equal(tapFails([tg(0, 0, 20, 20), tg(24, 0, 20, 20)]).length, 0);
+  assert.equal(tapFails([tg(0, 0, 20, 20), tg(23, 0, 20, 20)]).length, 2);
+});
+
+test('targets: inline, user agent control and essential targets are exempt but still count as neighbours', () => {
+  // Inline link next to a small button: the link is exempt, the button is not.
+  const r = tapFails([tg(0, 0, 40, 17, { inline: true, tag: 'a' }), tg(44, 0, 16, 16)]);
+  assert.deepEqual(r.map((f) => f.where), ['t44,0']);
+  // Unstyled native checkboxes (browser default size) are exempt.
+  assert.equal(tapFails([tg(0, 0, 13, 13, { uaControl: true }), tg(16, 0, 13, 13, { uaControl: true })]).length, 0);
+  // Marked essential by the author.
+  assert.equal(tapFails([tg(0, 0, 10, 10, { essential: true }), tg(12, 0, 10, 10, { essential: true })]).length, 0);
+});
+
+test('targets: equivalent exception: a small link is fine if a passing link goes to the same place', () => {
+  const small = tg(0, 0, 60, 16, { tag: 'a', href: 'https://x.test/inv/412' });
+  const crowd = tg(0, 18, 60, 16, { tag: 'a', href: 'https://x.test/inv/411' });
+  const big = tg(0, 200, 200, 44, { tag: 'a', href: 'https://x.test/inv/412' });
+  assert.deepEqual(tapFails([small, crowd, big]).map((f) => f.where), ['t0,18']);
+  // An equivalent that is itself undersized and crowded doesn't count.
+  assert.equal(tapFails([small, crowd, { ...crowd, sel: 'dup', y: 36, href: 'https://x.test/inv/412' }]).length, 3);
 });
 
 test('targets: phone width warns about controls under 44px', () => {
@@ -132,8 +225,8 @@ test('a11y basics and focus', () => {
   const f = checkA11y(data);
   assert.deepEqual(f.map((x) => x.rule).sort(), ['alt', 'label', 'lang', 'name']);
   assert.match(f.find((x) => x.rule === 'label').message, /placeholder/);
-  assert.equal(checkFocus([{ sel: 'a', changed: false, autoOutline: false }]).length, 1);
-  assert.equal(checkFocus([{ sel: 'a', changed: true, autoOutline: false }, { sel: 'b', changed: false, autoOutline: true }]).length, 0);
+  assert.equal(checkFocus([{ sel: 'a', changed: false, pixels: 0 }]).length, 1);
+  assert.equal(checkFocus([{ sel: 'a', changed: true, pixels: 120 }]).length, 0);
 });
 
 test('states: required set, missing, skipped, identical to default', () => {

@@ -6,8 +6,8 @@
 // 'warn' = a judgement call the agent should fix or explain.
 
 import {
-  parseColor, flatten, flattenOnto, over, contrastRatio, requiredRatio, toHex,
-  isChromatic, hueFamily, gradientColors,
+  parseColor, over, contrastRatio, requiredRatio, toHex,
+  isChromatic, hueFamily, gradientColors, hasNonGradientImage,
 } from './color.js';
 
 export const THRESHOLDS = {
@@ -34,50 +34,124 @@ export const THRESHOLDS = {
 
 // ---------------------------------------------------------------- contrast
 
+const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+const mix = (back, front, o) => (o >= 1 ? front : {
+  r: back.r * (1 - o) + front.r * o, g: back.g * (1 - o) + front.g * o, b: back.b * (1 - o) + front.b * o, a: 1,
+});
+
+/**
+ * Paint a background stack (listed from the text element outwards, as probe.js returns it)
+ * onto the white canvas and return the colour behind the text, and the text's colour on
+ * top if `ink` is given. Opacity on an element fades its whole subtree onto what is behind
+ * it (CSS Color 4 / Compositing: an opacity group), so it applies to the backgrounds inside
+ * it and to the text, not just to the text. `imageAt(i)` gives a colour for entry i's
+ * background image (a gradient stop) or null.
+ */
+export function paintStack(stack, ink, imageAt = () => null) {
+  const render = (i, backdrop) => {
+    if (i < 0) return ink ? over(ink, backdrop) : backdrop;
+    const e = stack[i];
+    let b = e.bgColor && e.bgColor.a > 0 ? over(e.bgColor, backdrop) : backdrop;
+    const img = imageAt(i);
+    if (img && img.a > 0) b = over(img, b);
+    return mix(backdrop, render(i - 1, b), e.opacity ?? 1);
+  };
+  return render(stack.length - 1, WHITE);
+}
+
+/** Older shape (bgLayers/bgImage/opacity), still used by unit tests: turn it into a stack. */
+function legacyStack(t) {
+  const stack = (t.bgLayers || []).map((c) => ({ bg: c, image: null, opacity: 1 }));
+  if (t.bgImage) stack.push({ bg: t.bgImageBase || 'transparent', image: t.bgImage, opacity: 1 });
+  return stack;
+}
+
+// 4.4957:1 would print as "4.50:1, needs 4.5:1"; show a third decimal when rounding hides the miss.
+const ratioText = (r, need) => (r < need && Number(r.toFixed(2)) >= need ? r.toFixed(3) : r.toFixed(2));
+
+/**
+ * WCAG 2.2 SC 1.4.3. Measures each text element against everything painted behind it.
+ * Exempt, as the SC says: text in inactive controls, and text that is "not visible to
+ * anyone" (fully transparent ink, e.g. skeleton text kept for sizing). Gradient-filled text
+ * (background-clip: text) has no single colour, so it gets a WARN to check by eye.
+ */
 export function checkContrast(texts) {
   const findings = [];
   let skipped = 0;
+  let invisible = 0;
   for (const t of texts) {
     if (t.disabled) continue; // WCAG 1.4.3 exempts inactive UI components
-    const fg0 = parseColor(t.color);
-    if (!fg0) { skipped++; continue; }
-    let backgrounds;
-    if (t.bgImage) {
-      const stops = gradientColors(t.bgImage);
-      if (!stops.length) { skipped++; continue; } // a photo or url(): can't measure honestly
-      // The gradient owner's background colour sits under the image; the layers
-      // between the text and the gradient owner sit on top of it.
-      const white = { r: 255, g: 255, b: 255, a: 1 };
-      const ownerBase = flattenOnto([parseColor(t.bgImageBase) || { r: 0, g: 0, b: 0, a: 0 }], white);
-      const inner = t.bgLayers.map(parseColor);
-      if (inner.some((l) => l === null)) { skipped++; continue; }
-      backgrounds = stops.map((c) => flattenOnto(inner, over(c, ownerBase)));
-    } else {
-      const layers = t.bgLayers.map(parseColor);
-      if (layers.some((l) => l === null)) { skipped++; continue; }
-      backgrounds = [flatten(layers)];
+    const ink0 = parseColor(t.ink ?? t.color);
+    if (!ink0) { skipped++; continue; }
+    const raw = t.stack || legacyStack(t);
+    const stack = raw.map((e) => ({ ...e, bgColor: parseColor(e.bg), stops: e.image ? gradientColors(e.image) : [] }));
+    if (stack.some((e) => e.bgColor === null)) { skipped++; continue; }
+    // Legacy shape: opacity applied to the ink only.
+    const legacyFade = t.stack ? 1 : (t.opacity ?? 1);
+
+    // A photo or url() behind the text: measurable only if something opaque covers it.
+    const photo = stack.findIndex((e) => e.image && (hasNonGradientImage(e.image) || !e.stops.length));
+    if (photo > -1) {
+      const black = paintStack(stack, null, (i) => (i === photo ? { r: 0, g: 0, b: 0, a: 1 } : null));
+      const white = paintStack(stack, null, (i) => (i === photo ? WHITE : null));
+      if (Math.abs(black.r - white.r) + Math.abs(black.g - white.g) + Math.abs(black.b - white.b) > 1) { skipped++; continue; }
     }
+    const grads = stack.map((e, i) => (e.image && e.stops.length && !hasNonGradientImage(e.image) ? i : -1)).filter((i) => i > -1);
+    const n = Math.max(1, ...grads.map((i) => stack[i].stops.length));
+    const at = (k) => (i) => (grads.includes(i) ? stack[i].stops[Math.min(k, stack[i].stops.length - 1)] : null);
+
+    // Gradient-filled text: the ink is the fill, not the colour.
+    if (t.fill && ink0.a === 0) {
+      const fillStops = t.fill.image ? gradientColors(t.fill.image) : [];
+      const fillBase = parseColor(t.fill.bg) || { r: 0, g: 0, b: 0, a: 0 };
+      const inks = fillStops.length ? fillStops.map((c) => (fillBase.a > 0 ? over(c, over(fillBase, WHITE)) : c)) : fillBase.a > 0 ? [fillBase] : [];
+      if (!inks.length) { skipped++; continue; }
+      let worst = Infinity;
+      let pair = null;
+      for (let k = 0; k < n; k++) {
+        for (const ink of inks) {
+          const bg = paintStack(stack, null, at(k));
+          const fg = paintStack(stack, ink, at(k));
+          const r = contrastRatio(fg, bg);
+          if (r < worst) { worst = r; pair = [fg, bg]; }
+        }
+      }
+      const need = requiredRatio(t.fontSize, t.fontWeight);
+      if (worst < need) {
+        findings.push({
+          rule: 'contrast',
+          level: 'warn',
+          where: t.sel,
+          message: `gradient text "${t.text}": its palest part is about ${toHex(pair[0])} on ${toHex(pair[1])} = ${ratioText(worst, need)}:1, needs ${need}:1. Gradient text can't be measured exactly: check it by eye, or use one solid colour`,
+        });
+      }
+      continue;
+    }
+    if (ink0.a === 0) { invisible++; continue; } // "not visible to anyone"
+
     let worst = Infinity;
     let worstBg = null;
     let worstFg = null;
-    for (const bg of backgrounds) {
-      const fgA = { ...fg0, a: fg0.a * (t.opacity ?? 1) };
-      const fg = over(fgA, bg);
+    for (let k = 0; k < n; k++) {
+      const bg = paintStack(stack, null, at(k));
+      const fg = paintStack(stack, { ...ink0, a: ink0.a * legacyFade }, at(k));
       const r = contrastRatio(fg, bg);
       if (r < worst) { worst = r; worstBg = bg; worstFg = fg; }
     }
+    // Skeleton text kept for sizing and painted the same colour as its block is invisible too.
+    if (t.skeleton && worst < 1.1) { invisible++; continue; }
     const need = requiredRatio(t.fontSize, t.fontWeight);
-    // Round to 2dp before comparing, as contrast checkers do, so 4.499 doesn't fail on noise.
-    if (Math.round(worst * 100) / 100 < need) {
+    // No rounding: WCAG's Understanding doc says "4.499:1 would not meet the 4.5:1 threshold".
+    if (worst < need) {
       findings.push({
         rule: 'contrast',
         level: 'fail',
         where: t.sel,
-        message: `"${t.text}" is ${toHex(worstFg)} on ${toHex(worstBg)} = ${worst.toFixed(2)}:1, needs ${need}:1`,
+        message: `"${t.text}" is ${toHex(worstFg)} on ${toHex(worstBg)} = ${ratioText(worst, need)}:1, needs ${need}:1`,
       });
     }
   }
-  return { findings, skipped };
+  return { findings, skipped, invisible };
 }
 
 // ---------------------------------------------------------------- targets
@@ -88,42 +162,63 @@ function distToRect(cx, cy, r) {
   return Math.hypot(dx, dy);
 }
 
+/**
+ * WCAG 2.2 SC 2.5.8 Target Size (Minimum), with its exceptions as the SC words them
+ * (https://www.w3.org/TR/WCAG22/#target-size-minimum and the Understanding doc above):
+ * - Spacing: "Undersized targets (those less than 24 by 24 CSS pixels) are positioned so
+ *   that if a 24 CSS pixel diameter circle is centered on the bounding box of each, the
+ *   circles do not intersect another target or the circle for another undersized target"
+ * - Equivalent: "The function can be achieved through a different control on the same page
+ *   that meets this criterion" (measured as: another link to the same URL that passes)
+ * - Inline: "The target is in a sentence or its size is otherwise constrained by the
+ *   line-height of non-target text" (probe.js: an inline element inside more text)
+ * - User Agent Control: "The size of the target is determined by the user agent and is not
+ *   modified by the author" (probe.js: same size as the browser's own default)
+ * - Essential: "A particular presentation of the target is essential or is legally required"
+ *   (can't be measured: authors mark it with data-app-taste-essential="reason")
+ * Exempt targets are not checked themselves but still count as "another target" for the
+ * spacing test of their neighbours.
+ */
 export function checkTargets(targets, viewportWidth) {
   const findings = [];
   const T = THRESHOLDS.minTarget;
-  const live = targets.filter((t) => !t.inline && !t.disabled && t.w > 0 && t.h > 0);
-  const under = live.filter((t) => t.w < T || t.h < T);
-  for (const t of under) {
+  const all = targets.filter((t) => !t.disabled && t.w > 0 && t.h > 0);
+  const small = (t) => t.w < T || t.h < T;
+  const exempt = (t) => t.inline || t.uaControl || t.essential;
+  const crowdedBy = (t) => {
     const cx = t.x + t.w / 2;
     const cy = t.y + t.h / 2;
-    let crowded = false;
-    for (const o of live) {
+    for (const o of all) {
       if (o === t) continue;
-      // Containment means a nested target (e.g. an icon button inside a row link): skip.
-      if (distToRect(cx, cy, o) < T / 2) { crowded = true; break; }
-      if (o.w < T || o.h < T) {
-        const ocx = o.x + o.w / 2;
-        const ocy = o.y + o.h / 2;
-        if (Math.hypot(cx - ocx, cy - ocy) < T) { crowded = true; break; }
-      }
+      // The circle intersects another target. That includes a target this one sits inside:
+      // the Understanding doc counts overlapping area unless both do the same thing, which
+      // the Equivalent check below covers for links to the same URL.
+      if (distToRect(cx, cy, o) < T / 2) return true;
+      // Or two undersized targets' circles intersect (centres closer than one diameter).
+      if (small(o) && Math.hypot(cx - (o.x + o.w / 2), cy - (o.y + o.h / 2)) < T) return true;
     }
-    if (crowded) {
-      findings.push({
-        rule: 'tap-target',
-        level: 'fail',
-        where: t.sel,
-        message: `${Math.round(t.w)}x${Math.round(t.h)}px with neighbours too close; make it at least ${T}x${T}px or space it out (WCAG 2.5.8)`,
-      });
-    }
+    return false;
+  };
+  const failing = new Set(all.filter((t) => small(t) && !exempt(t) && crowdedBy(t)));
+  // Meets the criterion itself: big enough, or undersized but well spaced (not merely exempt).
+  const meets = (o) => !failing.has(o) && (!small(o) || (!exempt(o) && !crowdedBy(o)));
+  for (const t of failing) {
+    if (t.href && all.some((o) => o !== t && o.href === t.href && meets(o))) continue; // Equivalent
+    findings.push({
+      rule: 'tap-target',
+      level: 'fail',
+      where: t.sel,
+      message: `${Math.round(t.w)}x${Math.round(t.h)}px with neighbours too close; make it at least ${T}x${T}px or space it out (WCAG 2.5.8)`,
+    });
   }
   if (viewportWidth <= THRESHOLDS.mobileMaxWidth) {
-    const small = live.filter((t) => Math.min(t.w, t.h) < THRESHOLDS.touchTarget && (t.w >= T && t.h >= T) && t.tag !== 'a');
-    if (small.length) {
+    const smallTouch = all.filter((t) => !t.inline && !t.uaControl && Math.min(t.w, t.h) < THRESHOLDS.touchTarget && (t.w >= T && t.h >= T) && t.tag !== 'a');
+    if (smallTouch.length) {
       findings.push({
         rule: 'touch-size',
         level: 'warn',
-        where: small.slice(0, 3).map((t) => t.sel).join(', '),
-        message: `${small.length} control(s) are under ${THRESHOLDS.touchTarget}px on a phone (smallest ${Math.round(Math.min(...small.map((t) => Math.min(t.w, t.h))))}px)`,
+        where: smallTouch.slice(0, 3).map((t) => t.sel).join(', '),
+        message: `${smallTouch.length} control(s) are under ${THRESHOLDS.touchTarget}px on a phone (smallest ${Math.round(Math.min(...smallTouch.map((t) => Math.min(t.w, t.h))))}px)`,
       });
     }
   }
@@ -298,7 +393,7 @@ export function checkTells(data) {
   const findings = [];
   for (const g of data.gradients) {
     if (g.isText) {
-      findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: 'gradient-filled text; use one solid ink colour' });
+      findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: "gradient-filled text; use one solid ink colour. Its contrast can't be measured exactly, so check it by eye" });
     } else if (g.areaFrac >= 0.02) {
       findings.push({ rule: 'gradient', level: 'warn', where: g.sel, message: 'large gradient background; app surfaces read better flat' });
     }
@@ -365,13 +460,47 @@ export function checkA11y(data) {
   return findings;
 }
 
+/**
+ * WCAG 2.2 SC 2.4.7 Focus Visible. run.js reports, for each Tab stop, whether anything on
+ * screen near the element changed when it took focus (a pixel diff of the element, its
+ * labels, parent and siblings), so transparent outlines and rings on invisible inputs
+ * don't count, and rings drawn on a sibling or label do.
+ */
 export function checkFocus(results) {
   const findings = [];
   for (const r of results) {
     if (!r) continue;
-    if (!r.changed && !r.autoOutline) {
-      findings.push({ rule: 'focus', level: 'fail', where: r.sel, message: 'no visible focus style when reached with Tab' });
+    if (!r.changed) {
+      findings.push({ rule: 'focus', level: 'fail', where: r.sel, message: 'no visible focus style when reached with Tab (nothing near it changed on screen)' });
     }
+  }
+  return findings;
+}
+
+// ---------------------------------------------------------------- coverage
+
+/**
+ * What wasn't measured: rows sampled out of long repeats, elements past the safety cap,
+ * text whose background can't be measured, screenshots cut short. Always reported; with
+ * --strict, anything not measured is a FAIL so a CI run can't pass on a partial check.
+ */
+export function checkCoverage(coverage, contrastSkipped = 0, { strict = false } = {}) {
+  const findings = [];
+  const level = strict ? 'fail' : 'warn';
+  const c = coverage || {};
+  const fmt = (n) => n.toLocaleString('en-US');
+  if (c.sampled && c.sampled.length) {
+    const list = c.sampled.slice(0, 3).map((s) => `${fmt(s.kept)} of ${fmt(s.total)} rows in ${s.sel}`).join('; ');
+    findings.push({
+      rule: 'coverage', level, where: 'page',
+      message: `long lists were sampled: checked ${list}${c.sampled.length > 3 ? '; ...' : ''} (first 40, 10 spread through, last 10). ${fmt(c.sampledElements)} element(s) in the other rows were not measured. Pass --no-sample to check every row`,
+    });
+  }
+  if (c.overCap) {
+    findings.push({ rule: 'coverage', level, where: 'page', message: `${fmt(c.overCap)} element(s) past the first 20,000 were not measured` });
+  }
+  if (strict && contrastSkipped) {
+    findings.push({ rule: 'coverage', level, where: 'page', message: `${fmt(contrastSkipped)} text element(s) sit on an image or an unreadable colour, so their contrast was not measured` });
   }
   return findings;
 }
@@ -442,7 +571,7 @@ export function evaluateSnapshot(data) {
     findings: [
       ...contrast.findings,
       ...checkTargets(data.targets, data.viewport.w),
-      ...checkOverflow(data.texts),
+      ...checkOverflow([...data.texts, ...(data.clipBoxes || [])]),
       ...checkHorizontal(data.doc, data.offRight, data.viewport, data.offscreenRight),
       ...checkSpacing(data.spacing),
       ...checkType(data.texts, data.fontFamilies),
