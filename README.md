@@ -102,7 +102,7 @@ npx app-taste check path/to/screen.html
 npx app-taste check http://localhost:3000/settings/billing --states billing.states.json
 ```
 
-It needs Node 22+ and a Chromium. If you have Google Chrome installed it uses that; otherwise run `npx playwright-core install chromium` once.
+It needs Node 22+ and a Chromium. It uses Playwright's Chromium if that is installed (`npx playwright-core install chromium`, once), and otherwise falls back to Google Chrome or Edge if you have one.
 
 **Try it from a clone:**
 
@@ -124,7 +124,7 @@ Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named af
 | `--out <dir>` | output folder. app-taste never deletes or overwrites a file it didn't write; it refuses a non-empty folder it didn't create unless you pass `--force`, and even then only adds files next to yours |
 | `--allow-host <hosts>` | comma-separated hosts the page may also load from, such as `cdn.tailwindcss.com,fonts.googleapis.com`. By default every request outside the page's folder (or, for a URL, its origin) is blocked, and the report lists what was blocked. `host:port` opens one port; a bare host name opens every port on that host. A local host (`localhost`, or an IP on your machine or network) must name its port, and IPs must be written the way a browser writes them (`127.0.0.1`, not `127.1`) |
 | `--root <dir>` | for a file: the folder it may load files from, if it uses `../` paths (default: the page's own folder) |
-| `--any-state-url` | let a states file point outside the page's origin (for a local file, outside its folder). The state's own folder or origin is opened to that state only |
+| `--any-state-url` | let a states file point outside the page's origin (for a local file, outside its folder). The state's own folder or origin is opened to that state only. A state at a local address is still refused unless that address is in the target URL or `--allow-host` |
 | `--no-sample` | measure all rows of long tables and lists, still up to 20,000 elements. By default lists over 100 rows are sampled (first 40, 10 spread through, last 10) and the report says so |
 | `--strict` | anything not measured (sampled rows, text on images) becomes a FAIL instead of a WARN |
 | `--json` | print the full result as JSON |
@@ -137,7 +137,7 @@ Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named af
 
 **The checker** (`checks/`) opens the page with Playwright at 375, 768 and 1280px, plus every state listed in a states file (`page.states.json` next to `page.html` is picked up automatically). It waits for fonts, then finishes entrance animations and transitions and stops endless ones, so it measures the page at rest. For each it takes a full-page screenshot and measures:
 
-**What the page can load.** A local file isn't opened as `file://`, because a `file://` page can frame or redirect to any other file on your disk. Its folder is served to the browser at a made-up address (`http://app-taste.localhost`) straight from disk. Every request outside that folder, or outside a URL target's origin, is blocked and reported: frames, fetches, scripts, styles and WebSockets. Redirects are followed one hop at a time, and each hop is checked again. A page or frame that redirects is shown at the URL it ended up at.
+**What the page can load.** A local file isn't opened as `file://`, because a `file://` page can frame or redirect to any other file on your disk. Its folder is served to the browser at a made-up address (`http://app-taste.localhost`) straight from disk. Every request outside that folder, or outside a URL target's origin, is blocked and reported: frames, fetches, scripts, styles and WebSockets. Redirects are followed one hop at a time, up to 10, and each hop is checked again. A page or frame that redirects is shown at the URL it ended up at.
 
 The browser itself has no network. app-taste fetches the page and anything it's allowed to load in Node, then hands the response to the browser. Chromium is started with a proxy that can't be reached (localhost included) and a resolver that finds no host names. So requests that skip the request filter have nowhere to go: a SharedWorker's, a prerender's, a WebSocket opened inside a worker, WebRTC. SharedWorker and service workers are also switched off, Chromium doesn't prerender pages under DevTools control, and WebRTC may only use that unreachable proxy. Before each run, app-taste opens a listener on `127.0.0.1` for a moment and checks the browser can't reach it; if it can, it stops.
 
@@ -160,6 +160,7 @@ So a page or states file in a repo you cloned can't put `~/.ssh`, or a local web
 | gradient, emoji-icon, shadow, centred, identical-cards, placeholder-data | warn | the common AI tells, measured from computed styles |
 | coverage | warn (fail with `--strict`) | what wasn't measured: sampled rows, elements past the first 20,000, Tab stops inside a frame from another origin or a closed shadow root |
 | blocked | warn | requests the page made outside its folder or origin, or to a local address, which were blocked, with the flag that would allow them (never for a local address) |
+| fetch-failed | warn | requests app-taste was allowed to fetch but couldn't (nothing listening, a name that doesn't resolve, a TLS error, more than 10 redirects), with the reason. A page that doesn't load is a `load` FAIL with the reason, such as `connection refused (nothing is listening there: is the server running?)` |
 
 Exit code is 0 with no fails, 1 with any fail, 2 if it couldn't run or couldn't check every state and width (an error in app-taste or the browser, not the page). With 2 the report is still written, with what was checked and an `ERROR` line for what wasn't. All thresholds are in [`checks/rules.js`](checks/rules.js).
 
@@ -183,7 +184,8 @@ No text, themes or lint rules were copied from these projects.
 - **What the page can load.** Requests to other hosts are blocked unless you pass `--allow-host`, so a page that pulls CSS, fonts or scripts from a CDN looks unstyled until you allow those hosts; the `blocked` warning names them. Because allowed requests go through app-taste rather than the browser's own network:
   - WebSockets never connect, even to allowed hosts. One to an allowed host stays open but silent, so a live dashboard shows no live data; any other is closed and reported. A WebSocket opened inside a worker just fails, without a line in the report.
   - An event stream (`EventSource`) gets 2 seconds; one that never ends gets nothing.
-  - A redirected request that isn't a page load keeps its first URL, so a stylesheet's relative `url()`s resolve from there.
+  - A redirected request that isn't a page load keeps its first URL, so a stylesheet's relative `url()`s resolve from there. A chain of more than 10 redirects fails, and the report says so.
+  - Proxy settings are ignored: `HTTP_PROXY`, `HTTPS_PROXY`, `NODE_USE_ENV_PROXY` and the system proxy don't apply to these fetches, because a proxy would connect to addresses app-taste hasn't checked. On a network where traffic must go through a proxy, allowed hosts fail to load, and the `fetch-failed` warning names them.
   - Local addresses are reached only when you type them as an IP or `localhost`. A dev host name mapped to `127.0.0.1` (`myapp.test`) is refused, so a server that picks the site by host name can't be checked that way. `--allow-host` with a bare public host name opens every port on it; name the port to open just one.
 
   The browser has no network, but it is still a browser running the page's scripts, not a sandbox. app-taste stops a page from reading your files and local services; it doesn't protect against a malicious page using Chromium bugs. Playwright's default headless Chromium doesn't read managed browser policies. A full Chrome whose proxy is set by policy ignores the proxy switch, but the resolver switch still refuses every host, IP addresses included, so it still has no network; the tests check that each of the two switches holds on its own. Whatever the reason, if the browser can reach the listener before a run, app-taste refuses to use it.
