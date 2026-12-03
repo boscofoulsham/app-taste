@@ -127,8 +127,12 @@ test('targets: spacing exception is a 24px circle against other targets (kills t
 
 test('targets: inline, user agent control and essential targets are exempt but still count as neighbours', () => {
   // Inline link next to a small button: the link is exempt, the button is not.
-  const r = tapFails([tg(0, 0, 40, 17, { inline: true, tag: 'a' }), tg(44, 0, 16, 16)]);
-  assert.deepEqual(r.map((f) => f.where), ['t44,0']);
+  // Button centre (50,8) is 10px from the link's right edge, inside the 12px radius.
+  const link = tg(0, 0, 40, 17, { inline: true, tag: 'a' });
+  const button = tg(42, 0, 16, 16);
+  assert.deepEqual(tapFails([link, button]).map((f) => f.where), ['t42,0']);
+  // Without the link the button has room, so the FAIL above comes from the link as a neighbour.
+  assert.equal(tapFails([button]).length, 0);
   // Unstyled native checkboxes (browser default size) are exempt.
   assert.equal(tapFails([tg(0, 0, 13, 13, { uaControl: true }), tg(16, 0, 13, 13, { uaControl: true })]).length, 0);
   // Marked essential by the author.
