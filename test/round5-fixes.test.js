@@ -234,12 +234,13 @@ test('m4: the socket must have connected to an address that was checked, even if
   assert.equal(ok.body.toString(), CANARY);
 });
 
-test('m7: only a local host the user typed (target URL or --allow-host) may be connected to', () => {
+test('m7: only a local host and port the user typed (target URL or --allow-host) may be connected to', () => {
   const g = new Guard({ typed: ['http://dev.test:8080/'], allowHosts: ['cdn.test', 'localhost:5173'] });
-  for (const h of ['127.0.0.1', '10.0.0.5', '[::1]', '169.254.169.254', 'app.localhost']) assert.equal(g.localOk(h), false, h);
-  assert.equal(g.localOk('localhost'), true);
-  assert.equal(new Guard({ typed: ['http://127.0.0.1:3000/'] }).localOk('127.0.0.1'), true);
-  assert.equal(new Guard({ typed: ['http://127.0.0.1:3000/'] }).localOk('localhost'), false);
+  for (const h of ['127.0.0.1:5173', '10.0.0.5:5173', '[::1]:5173', '169.254.169.254', 'app.localhost:5173']) assert.equal(g.localOk(`http://${h}/`), false, h);
+  assert.equal(g.localOk('http://localhost:5173/x'), true);
+  assert.equal(g.localOk('http://localhost:5174/x'), false, 'another port on a typed local host (L-V)');
+  assert.equal(new Guard({ typed: ['http://127.0.0.1:3000/'] }).localOk('http://127.0.0.1:3000/a'), true);
+  assert.equal(new Guard({ typed: ['http://127.0.0.1:3000/'] }).localOk('http://localhost:3000/a'), false);
 });
 
 test('m7 (end to end): an --any-state-url state at a local address is refused, and says why', T, async () => {

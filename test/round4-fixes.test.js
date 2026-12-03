@@ -252,10 +252,13 @@ test('L-K: --allow-host refuses odd IP spellings and a bare local host, and matc
   assert.equal(g.allowed('http://localhost:6379/x'), false);
   assert.equal(g.allowed('ws://localhost:8000/ws'), true);
   // Typed as a local literal (localhost:8000), it may connect locally; a name never may.
-  assert.equal(g.localOk('localhost'), true);
-  assert.equal(new Guard({ allowHosts: ['cdn.test:80'] }).localOk('cdn.test'), false);
-  assert.equal(new Guard({ typed: ['http://192.168.1.20:8080/'] }).localOk('192.168.1.20'), true);
-  assert.equal(new Guard({ typed: ['http://dev.test:8080/'] }).localOk('dev.test'), false);
+  assert.equal(g.localOk('http://localhost:8000/'), true);
+  assert.equal(g.localOk('ws://localhost:8000/ws'), true);
+  assert.equal(new Guard({ allowHosts: ['cdn.test:80'] }).localOk('http://cdn.test/'), false);
+  assert.equal(new Guard({ typed: ['http://192.168.1.20:8080/'] }).localOk('http://192.168.1.20:8080/'), true);
+  assert.equal(new Guard({ typed: ['http://dev.test:8080/'] }).localOk('http://dev.test:8080/'), false);
+  assert.equal(new Guard({ typed: ['http://localhost/'] }).localOk('http://localhost:80/'), true, 'the default port counts');
+  assert.equal(new Guard({ typed: ['https://localhost/'] }).localOk('http://localhost/'), false);
 });
 
 test('L-K: the blocked line never suggests --allow-host for a local address', () => {
