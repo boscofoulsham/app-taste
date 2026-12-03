@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, copyFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,12 @@ function run(args, cwd = root) {
   });
 }
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'app-taste-cli-'));
+const tmpDirs = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'app-taste-cli-'));
+  tmpDirs.push(d);
+  return d;
+};
 
 let server;
 let base;
@@ -38,7 +43,10 @@ before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => server && server.close());
+after(() => {
+  if (server) server.close();
+  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+});
 
 test('help, version and usage errors', async () => {
   const h = await run(['--help']);

@@ -45,22 +45,16 @@ test('review: 4.54:1 grey passes and 4.48:1 grey fails at body size', () => {
   assert.equal(checkContrast([text('rgb(119, 119, 119)')]).findings.length, 1);
 });
 
-test('review: WCAG says ratios are not rounded, so 4.4957:1 must fail', {
-  todo: 'checkContrast rounds to 2dp before comparing; WCAG 1.4.3 Understanding: "4.499:1 would not meet the 4.5:1 threshold"',
-}, () => {
+test('review: WCAG says ratios are not rounded, so 4.4957:1 must fail', () => {
   // #647b7d on white = 4.4956:1
   assert.equal(checkContrast([text('rgb(100, 123, 125)')]).findings.length, 1);
 });
 
-test('review: text that is not visible (color: transparent) is exempt, not a 1:1 failure', {
-  todo: 'transparent text (skeletons, background-clip:text headings) is reported as 1.00:1 FAIL',
-}, () => {
+test('review: text that is not visible (color: transparent) is exempt, not a 1:1 failure', () => {
   assert.equal(checkContrast([text('rgba(0, 0, 0, 0)', ['rgb(228, 228, 231)'])]).findings.length, 0);
 });
 
-test('review: oklch() colours (Tailwind v4, shadcn/ui) are measured, not skipped', {
-  todo: 'parseColor returns null for oklch/oklab/lab/lch, so contrast is skipped on Tailwind v4 pages',
-}, () => {
+test('review: oklch() colours (Tailwind v4, shadcn/ui) are measured, not skipped', () => {
   // Tailwind v4 gray-400 on white is about 2.6:1.
   const r = checkContrast([text('oklch(0.707 0.022 261.325)', ['oklch(1 0 0)'])]);
   assert.equal(r.skipped, 0);

@@ -18,9 +18,7 @@ test('review: refuses a non-empty folder it did not create, and leaves it untouc
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test('review: after one --force run into a user folder, a later run must not delete the user\'s PNGs', {
-  todo: '--force writes the marker, so the next run treats the folder as its own and unlinks every *-<digits>.png and report.md',
-}, () => {
+test('review: after one --force run into a user folder, a later run must not delete the user\'s PNGs', () => {
   const d = tmp('force');
   try {
     for (const f of ['logo-512.png', 'icon-192.png', 'hero-1280.png']) writeFileSync(join(d, f), 'user');
@@ -30,9 +28,7 @@ test('review: after one --force run into a user folder, a later run must not del
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test('review: an auto-discovered states file cannot point the browser at other local files or other hosts', {
-  todo: 'state URLs are resolved with new URL() and loaded as-is; page.states.json in an untrusted repo can screenshot ~/.ssh or cloud metadata',
-}, () => {
+test('review: an auto-discovered states file cannot point the browser at other local files or other hosts', () => {
   const d = tmp('states');
   try {
     writeFileSync(join(d, 'page.html'), '<!DOCTYPE html><title>p</title>');
@@ -73,7 +69,6 @@ test('review: states file with Windows line endings and a BOM-free CRLF body par
 
 test('review: a very tall page (5,000 rows) still produces a report instead of crashing on the screenshot', {
   timeout: 500000,
-  todo: 'with the default widths, a full-page screenshot times out after 30s (about 200s in); exit 2 with a Playwright stack and no report',
 }, async () => {
   const d = tmp('huge');
   try {

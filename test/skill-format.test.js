@@ -86,10 +86,11 @@ test('skills/app-taste follows the Agent Skills spec', () => {
   assert.deepEqual(validateSkill(skillDir), []);
 });
 
-test('the validator catches real mistakes', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+test('the validator catches real mistakes', async (t) => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const base = mkdtempSync(join(tmpdir(), 'app-taste-skill-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
   const make = (folder, content) => {
     const d = join(base, folder);
     mkdirSync(d, { recursive: true });

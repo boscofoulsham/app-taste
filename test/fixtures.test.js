@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { runCheck } from '../checks/run.js';
 import { launchBrowser } from '../checks/browser.js';
 import { counts } from '../checks/report.js';
+import { parseColor } from '../checks/color.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 let browser;
@@ -118,14 +119,52 @@ test('without a states file, a page with a table gets one states warning', async
 
 test('long-text stress finds layouts that only break with longer content', async () => {
   // A fixed-width nowrap label is fine with short text and spills when it gets longer.
-  const { writeFileSync, mkdtempSync } = await import('node:fs');
+  const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const d = mkdtempSync(join(tmpdir(), 'app-taste-stress-'));
   const file = join(d, 'stress.html');
   writeFileSync(file, '<!doctype html><html lang="en"><body style="margin:0;padding:16px;font:14px/20px Arial"><div style="display:flex;gap:8px"><span style="white-space:nowrap">Plan</span><button style="white-space:nowrap;width:100px;height:32px">Upgrade</button></div></body></html>');
-  const r = await runCheck(file, { browser, screenshots: false });
-  assert.equal(counts(r.findings).fail, 0);
-  assert.ok(r.findings.some((f) => f.rule === 'long-text'), JSON.stringify(r.findings));
+  try {
+    const r = await runCheck(file, { browser, screenshots: false });
+    assert.equal(counts(r.findings).fail, 0);
+    assert.ok(r.findings.some((f) => f.rule === 'long-text'), JSON.stringify(r.findings));
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// The CSS Color 4 -> sRGB maths in checks/color.js, checked against what Chromium itself paints:
+// fill a 1x1 sRGB canvas with each colour and read the pixel back. Covers Tailwind v4 / shadcn
+// oklch() palette values, out-of-gamut colours (clipped per channel), and every color() space.
+test('colour conversion matches Chromium canvas pixels to within 1/255', async () => {
+  const colours = [
+    'oklch(0.707 0.022 261.325)', 'oklch(0.623 0.214 259.815)', 'oklch(0.577 0.245 27.325)',
+    'oklch(0.985 0 0)', 'oklch(0.21 0.006 285.885)', 'oklch(0.7 0.4 150)', 'oklab(0.5 0.1 -0.1)',
+    'lab(50 40 -20)', 'lab(30% 20% -40%)', 'lch(70 50 120)',
+    'color(srgb 0.2 0.4 0.6)', 'color(srgb-linear 0.2 0.5 0.8)', 'color(display-p3 0.2 0.6 0.4)',
+    'color(display-p3 1 0 0)', 'color(a98-rgb 0.3 0.6 0.2)', 'color(rec2020 0.4 0.4 0.7)',
+    'color(prophoto-rgb 0.5 0.4 0.3)', 'color(xyz-d65 0.3 0.3 0.2)', 'color(xyz-d50 0.3 0.3 0.2)',
+  ];
+  const page = await browser.newPage();
+  try {
+    const pixels = await page.evaluate((list) => list.map((c) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }), colours);
+    colours.forEach((c, i) => {
+      const p = parseColor(c);
+      assert.ok(p, `${c} did not parse`);
+      const mine = [p.r, p.g, p.b].map(Math.round);
+      const diff = Math.max(...mine.map((v, j) => Math.abs(v - pixels[i][j])));
+      assert.ok(diff <= 1, `${c}: app-taste ${mine.join(',')} vs Chromium ${pixels[i].join(',')}`);
+    });
+  } finally {
+    await page.close();
+  }
 });
 
 const examples = join(dir, '..', '..', 'examples');

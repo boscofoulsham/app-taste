@@ -30,14 +30,14 @@ test('review: Primer-style sign-in form has no FAIL', T, async () => {
 });
 
 test('review: settings page whose sr-only toggle shows focus on its sibling track has no focus FAIL', {
-  ...T, todo: 'focusProbe only diffs the focused element and its parent; Tailwind "peer-focus" / sibling-pseudo focus rings are missed',
+  ...T,
 }, async () => {
   const r = await check(good('settings.html'), { widths: [1280] });
   assert.equal(fails(r).length, 0, fmt(fails(r)));
 });
 
 test('review: links inside a keyboard-focusable scroll region (tabindex=0) are not tap-target failures', {
-  ...T, todo: 'a tabindex=0 scroll container is treated as a pointer target that contains every link in it',
+  ...T,
 }, async () => {
   const r = await check(good('dashboard.html'), { widths: [1280] });
   assert.equal(fails(r, 'tap-target').length, 0, fmt(fails(r)));
@@ -54,7 +54,7 @@ test('review: the same dashboard without tabindex on the scroll region has no FA
 });
 
 test('review: invisible text (gradient-clipped heading, transparent skeleton text) is not a contrast FAIL', {
-  ...T, todo: 'color: transparent is measured as 1.00:1',
+  ...T,
 }, async () => {
   const r = await check(good('transparent-text.html'));
   assert.equal(fails(r, 'contrast').length, 0, fmt(fails(r)));
@@ -75,35 +75,35 @@ test('review: a visually hidden <th> label that escapes its scroll box is caught
 // ---------------------------------------------------------------- false negatives
 
 test('review: pale oklch() text (Tailwind v4 gray-400 on white, ~2.6:1) is a contrast FAIL', {
-  ...T, todo: 'oklch/oklab colours are skipped; the run exits 0 with only a note',
+  ...T,
 }, async () => {
   const r = await check(bad('oklch-pale-text.html'));
   assert.ok(fails(r, 'contrast').length >= 1, fmt(r.findings));
 });
 
 test('review: a transparent outline is not a visible focus style; an opacity:0 input with no label change has none', {
-  ...T, todo: 'any computed-style change counts, including outline-color: transparent and the UA ring on an invisible input',
+  ...T,
 }, async () => {
   const r = await check(bad('invisible-focus.html'));
   assert.ok(fails(r, 'focus').length >= 3, fmt(r.findings));
 });
 
 test('review: link text clipped by overflow:hidden on its table cell is a FAIL', {
-  ...T, todo: 'text-clipped only checks elements with their own text; inline children of a clipping box are skipped',
+  ...T,
 }, async () => {
   const r = await check(bad('clipped-child.html'));
   assert.ok(fails(r, 'text-clipped').length >= 1, fmt(r.findings));
 });
 
 test('review: opacity on an ancestor above the card background lowers text contrast', {
-  ...T, todo: 'bgLayers stops at the first opaque background, so opacity higher up is ignored',
+  ...T,
 }, async () => {
   const r = await check(bad('opacity-grandparent.html'));
   assert.ok(fails(r, 'contrast').length >= 1, fmt(r.findings));
 });
 
 test('review: text past the 4,000th element is still checked (a 1,200-row "many" state)', {
-  ...T, timeout: 300000, todo: 'probe() slices the element list at 4,000 with no note in the report',
+  ...T, timeout: 300000,
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'rv-apptaste-many-'));
   try {

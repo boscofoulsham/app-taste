@@ -60,7 +60,7 @@ function parseAlpha(v) {
 // The matrices and transfer functions below are copied from that sample code
 // (https://github.com/w3c/csswg-drafts/blob/main/css-color-4/conversions.js).
 // Out-of-gamut results are clipped per channel, which is what Chrome does when it paints
-// to an sRGB surface (checked against Chromium's own canvas in test/color.test.js), rather
+// to an sRGB surface (checked against Chromium's own canvas in test/fixtures.test.js), rather
 // than the CSS gamut-mapping algorithm in section 13, which browsers don't use for display.
 
 const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
@@ -72,7 +72,10 @@ const linSRGB = sign((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1
 const gamSRGB = sign((v) => (v > 0.0031308 ? 1.055 * Math.pow(v, 1 / 2.4) - 0.055 : 12.92 * v));
 const linProPhoto = sign((v) => (v <= 16 / 512 ? v / 16 : Math.pow(v, 1.8)));
 const linA98 = sign((v) => Math.pow(v, 563 / 256));
-const lin2020 = sign((v) => Math.pow(v, 2.4));
+// rec2020: the current CSS Color 4 sample code uses a pure 2.4 gamma (BT.1886), but
+// Chromium still paints rec2020 with the BT.2020 piecewise curve below, and the checker
+// measures what is painted. test/fixtures.test.js checks this against Chromium's canvas.
+const lin2020 = sign((v) => (v < 0.018053968510807 * 4.5 ? v / 4.5 : Math.pow((v + 0.09929682680944) / 1.09929682680944, 1 / 0.45)));
 
 const XYZ_TO_LIN_SRGB = [
   [12831 / 3959, -329 / 214, -1974 / 3959],
