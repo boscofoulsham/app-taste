@@ -11,10 +11,10 @@ import {
 import {
   evaluateSnapshot, checkFocus, checkStates, checkOverflow, checkHorizontal, newFindings, checkCoverage,
 } from './rules.js';
-import { launchBrowser } from './browser.js';
+import { launchBrowser, isNetworkOff } from './browser.js';
 import { prepareOutDir as prepare, OutDirError, MANIFEST, lockOutDir } from './outdir.js';
 import { focusPixels } from './png.js';
-import { Guard, blockedSummary } from './guard.js';
+import { Guard, blockedSummary, CONTEXT_OPTIONS } from './guard.js';
 
 export class UsageError extends Error {}
 export { OutDirError };
@@ -121,7 +121,14 @@ export function stateUrls(manifest, baseUrl, { anyUrl = false, root = null } = {
     } catch {
       throw new UsageError(`states file: state "${name}" has a URL that can't be read: ${rel}`);
     }
-    if (!anyUrl && !stateUrlAllowed(url, baseUrl, root)) {
+    let ok;
+    try {
+      ok = anyUrl || stateUrlAllowed(url, baseUrl, root);
+    } catch (e) {
+      // e.g. an encoded slash (%2f) in a file path: Node refuses to turn it into a path.
+      throw new UsageError(`states file: state "${name}" has a URL app-taste can't use: ${rel} (${String(e.message).split('\n')[0]})`);
+    }
+    if (!ok) {
       const where = new URL(baseUrl).protocol === 'file:' ? (root ? `the --root folder (${root})` : "the page's own folder") : `the page's origin (${new URL(baseUrl).origin})`;
       throw new UsageError(`states file: state "${name}" points at ${url}, outside ${where}. Pass --any-state-url if you trust this states file.`);
     }
@@ -259,19 +266,27 @@ export async function runCheck(target, opts = {}) {
   const states = stateUrls(manifest, resolved.url, { anyUrl: !!opts.anyStateUrl, root: opts.root ? rootDir : null });
 
   // What the browser may load: the page's folder (served at a made-up origin) or its origin.
-  let guard;
-  try {
-    guard = new Guard({ allowHosts: opts.allowHosts || [] });
-  } catch (e) {
-    throw new UsageError(e.message);
-  }
-  if (resolved.file) guard.addRoot(rootDir);
+  // Each state gets its own guard, so a folder or origin that --any-state-url opens for one
+  // state isn't open to the others. They share one list of what was refused.
+  const refusedAll = [];
   for (const st of states) {
     try {
-      st.load = guard.loadUrl(st.url, { addFolder: !!opts.anyStateUrl });
+      st.guard = new Guard({ allowHosts: opts.allowHosts || [], blocked: refusedAll });
+    } catch (e) {
+      throw new UsageError(e.message);
+    }
+    if (resolved.file) st.guard.addRoot(rootDir);
+    try {
+      st.load = st.guard.loadUrl(st.url, { addFolder: !!opts.anyStateUrl });
     } catch (e) {
       throw new UsageError(`state "${st.name}": ${e.message}`);
     }
+  }
+
+  // A caller's browser must have come from launchBrowser(): the request filter relies on the
+  // browser having no network of its own.
+  if (opts.browser && !isNetworkOff(opts.browser)) {
+    throw new Error('runCheck: opts.browser must come from launchBrowser(), which switches its network off');
   }
 
   let out = null;
@@ -342,17 +357,12 @@ export async function runCheck(target, opts = {}) {
           viewport: { width: w, height: HEIGHT_FOR[w] || 900 },
           deviceScaleFactor: 1,
           reducedMotion: 'reduce',
-          // Service workers fetch outside context.route(), so they are not allowed to start.
-          serviceWorkers: 'block',
-          // Chromium also refuses requests to localhost from another origin unless this is
-          // granted. Only needed for hosts the user allowed (an API on another port).
-          ...(guard.allowHosts.length ? { permissions: ['local-network-access'] } : {}),
-        }).catch(() => browser.newContext({
-          viewport: { width: w, height: HEIGHT_FOR[w] || 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce', serviceWorkers: 'block',
-        }));
+          ...CONTEXT_OPTIONS,
+        });
         // Requests this page tried to make outside its folder or origin.
         const refused = [];
         try {
+          const guard = st.guard;
           await guard.attach(context, (b) => refused.push(b));
           const page = await context.newPage();
           const jsErrors = [];
@@ -462,7 +472,7 @@ export async function runCheck(target, opts = {}) {
 
   if (baseData) add(checkStates(manifest, baseData, fingerprints), 'all', null);
   add(checkCoverage(coverage, contrastSkipped, { strict: !!opts.strict }), 'all', null);
-  const blocked = blockedSummary(guard.blocked);
+  const blocked = blockedSummary(refusedAll);
   if (blocked) add([{ rule: 'blocked', level: 'warn', where: 'page', message: blocked }], 'all', null);
 
   const result = {
@@ -478,13 +488,14 @@ export async function runCheck(target, opts = {}) {
     contrastSkipped,
     coverage,
     animations,
-    blocked: guard.blocked.length,
+    blocked: refusedAll.length,
     strict: !!opts.strict,
     browser: via,
     findings,
   };
   // The writer for report.md / report.json goes with the result but not into the JSON.
   Object.defineProperty(result, 'out', { value: out, enumerable: false });
+  Object.defineProperty(result, 'blockedRequests', { value: refusedAll.slice(), enumerable: false });
   return result;
 }
 

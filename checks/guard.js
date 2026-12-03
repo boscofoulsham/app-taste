@@ -1,19 +1,32 @@
-// What the browser may load. Every request goes through Playwright's context.route(), and
-// anything outside the page's folder (for a file) or the page's origin (for a URL) is
-// refused, unless its host was allowed with --allow-host. It fails closed: an error while
-// deciding aborts the request.
+// What the browser may load. Every request the page makes goes through Playwright's
+// context.route(), and anything outside the page's folder (for a file) or the page's origin
+// (for a URL) is refused, unless its host was allowed with --allow-host. It fails closed: an
+// error while deciding aborts the request.
+//
+// Allowed requests are not let through to the browser's own network: app-taste fetches them
+// in Node (route.fetch, redirects not followed, so each hop is checked again) and hands the
+// response to the browser (route.fulfill). The browser itself has no network (browser.js), so
+// a request that never reaches the route (a SharedWorker's, a prerender, a WebSocket opened
+// in a worker, WebRTC) has nowhere to go. WebSockets are never connected (see attach()).
+// SharedWorker and WebRTC are also switched off, so they fail at once. Chromium doesn't
+// prerender pages under DevTools control at all (status "PrerenderingDisabledByDevTools";
+// network.test.js checks it), but the speculative fetch before a prerender still goes out
+// unrouted, and only the missing network stops it.
 //
 // A file target is not opened as file://. A file:// page can navigate to or frame any other
 // file:// URL, so a page in a cloned repo could put ~/.ssh into a screenshot. Instead the
 // folder is served at a made-up origin, http://app-taste.localhost/<real path>, answered from
-// disk by route.fulfill() for files inside the folder only, so no port is opened and nothing
-// else on the machine can reach it. An
-// http page can't load file:// URLs at all (Chromium: "Not allowed to load local resource"),
-// and `*.localhost` is a secure context, like file://.
+// disk by route.fulfill() for files inside the folder only, so no port is opened. Requests to
+// that name never reach the network either: the browser has none, so it can't reach a real
+// service on 127.0.0.1:80. An http page can't load file:// URLs at all (Chromium: "Not allowed
+// to load local resource"), and `*.localhost` is a secure context, like file://.
 //
 // Playwright docs: https://playwright.dev/docs/api/class-browsercontext#browser-context-route
+//                  https://playwright.dev/docs/api/class-route#route-fetch (maxRedirects)
 //                  https://playwright.dev/docs/api/class-browsercontext#browser-context-route-web-socket
+//                  https://playwright.dev/docs/api/class-websocketroute (mocked when connectToServer isn't called)
 //                  https://playwright.dev/docs/service-workers-experimental (serviceWorkers: 'block')
+// Prerender status (CDP): https://chromedevtools.github.io/devtools-protocol/tot/Preload/#event-prerenderStatusUpdated
 // Secure contexts: https://w3c.github.io/webappsec-secure-contexts/#localhost
 
 import { readFileSync, realpathSync, statSync } from 'node:fs';
@@ -32,6 +45,23 @@ const TYPES = {
   '.xml': 'application/xml', '.pdf': 'application/pdf', '.csv': 'text/csv',
 };
 const TEXT = /^(text\/|application\/(json|javascript|xml)|image\/svg)/;
+
+// How long app-taste waits for an allowed host to answer. An event stream never ends, so it
+// gets a short wait and whatever arrived by then is not passed on (see Limits in the README).
+const FETCH_TIMEOUT = 30000;
+const STREAM_TIMEOUT = 2000;
+const MAX_HOPS = 10;
+
+// Run in every page and frame before the page's own scripts. Belt and braces: browser.js
+// already switches SharedWorker off and gives WebRTC no network.
+const INIT_SCRIPT = `for (const k of ['SharedWorker', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel',
+  'RTCIceTransport', 'WebTransport']) { try { delete globalThis[k]; } catch {} }`;
+
+/** Browser context options every check uses. */
+export const CONTEXT_OPTIONS = {
+  // Service workers fetch outside context.route(), so they are not allowed to start.
+  serviceWorkers: 'block',
+};
 
 export function inside(root, p) {
   const rel = relative(root, p);
@@ -52,6 +82,7 @@ function typeFor(path, body) {
 export function parseAllowHost(s) {
   const h = String(s).trim().toLowerCase();
   if (!/^[a-z0-9.-]+(:\d{1,5})?$|^\[[0-9a-f:.]+\](:\d{1,5})?$/.test(h)) throw new Error(`--allow-host takes host names like fonts.googleapis.com or localhost:8000, not "${s}"`);
+  if (h.replace(/:\d+$/, '').replace(/\.$/, '') === FILE_HOST) throw new Error(`--allow-host can't name ${FILE_HOST}, the name app-taste serves files at`);
   return h;
 }
 
@@ -59,13 +90,14 @@ export class Guard {
   /**
    * @param {object} o
    * @param {string[]} [o.allowHosts]  extra hosts any page may load from (--allow-host)
+   * @param {object[]} [o.blocked]  list to record refusals in (shared between guards)
    */
-  constructor({ allowHosts = [] } = {}) {
+  constructor({ allowHosts = [], blocked = [] } = {}) {
     this.origin = `http://${FILE_HOST}`;
     this.roots = []; // real folders served at this.origin
     this.origins = new Set(); // http(s) origins that may be loaded (the target's, trusted states')
     this.allowHosts = allowHosts.map(parseAllowHost);
-    this.blocked = []; // { url, host, kind, why }
+    this.blocked = blocked; // { url, host, kind, why }
   }
 
   /**
@@ -144,18 +176,18 @@ export class Guard {
 
   /** Install the route on a browser context. onBlock(entry) is told about each refusal. */
   async attach(context, onBlock) {
-    // Requests to localhost from the made-up origin also need Chromium's Local Network
-    // Access permission; see run.js, which grants it only when --allow-host is used.
+    await context.addInitScript(INIT_SCRIPT);
     await context.route('**/*', (route) => this.handle(route, onBlock));
-    if (typeof context.routeWebSocket === 'function') {
-      await context.routeWebSocket(/.*/, (ws) => {
-        try {
-          if (this.allowed(ws.url())) { ws.connectToServer(); return; }
-          this.note(onBlock, { url: ws.url(), host: hostOf(ws.url()), kind: 'websocket', why: 'outside' });
-        } catch { /* fall through to close */ }
-        try { ws.close(); } catch { /* already closed */ }
-      });
-    }
+    // No WebSocket is ever connected. One to an allowed host is left open but silent (Playwright
+    // mocks it when connectToServer() isn't called), so a dev server's reload socket doesn't
+    // turn into an error state; any other is closed and reported.
+    await context.routeWebSocket(/.*/, (ws) => {
+      try {
+        if (this.allowed(ws.url())) return;
+        this.note(onBlock, { url: ws.url(), host: hostOf(ws.url()), kind: 'websocket', why: 'outside' });
+      } catch { /* fall through to close */ }
+      try { ws.close(); } catch { /* already closed */ }
+    });
   }
 
   async handle(route, onBlock) {
@@ -165,13 +197,50 @@ export class Guard {
       const url = req.url();
       const u = new URL(url);
       if (u.origin === this.origin) return await this.serve(route, u, req, onBlock);
-      if (this.allowed(url)) return await route.continue();
+      if (u.protocol === 'data:' || u.protocol === 'blob:') return await route.continue();
+      if (this.allowed(url)) return await this.forward(route, req, onBlock);
       this.note(onBlock, { url, host: u.host || u.protocol, kind: kindOf(req), mainFrame: isMainFrame(req), why: 'outside' });
       return await route.abort('blockedbyclient');
     } catch {
       try { await route.abort('failed'); } catch { /* the page is gone */ }
       return undefined;
     }
+  }
+
+  /**
+   * Fetch an allowed request in Node and hand the answer to the browser. Redirects are
+   * followed here, one hop at a time, and each hop is checked like a new request: a redirect
+   * the browser followed itself would skip the route (Playwright only routes the first URL)
+   * and fail, since the browser has no network. A page load that redirects is sent to the new
+   * URL as a new navigation, which is routed again; Playwright replays HAR redirects the same
+   * way (Route._redirectNavigationRequest, playwright-core 1.65).
+   */
+  async forward(route, req, onBlock) {
+    const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : FETCH_TIMEOUT;
+    const nav = req.isNavigationRequest();
+    let url = req.url();
+    let over = {};
+    for (let hop = 0; hop <= MAX_HOPS; hop++) {
+      const response = await route.fetch({ ...over, maxRedirects: 0, timeout });
+      const status = response.status();
+      const location = status >= 300 && status < 400 ? response.headers().location : null;
+      if (!location) return route.fulfill({ response });
+      const next = new URL(location, url).href;
+      const toFiles = new URL(next).origin === this.origin;
+      if (!this.allowed(next) || (toFiles && !nav)) {
+        this.note(onBlock, { url: this.displayUrl(next), host: toFiles ? 'file' : hostOf(next), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'a redirect to outside' });
+        return route.abort('blockedbyclient');
+      }
+      if (nav) {
+        if (typeof route._redirectNavigationRequest !== 'function') return route.abort('failed');
+        return route._redirectNavigationRequest(next);
+      }
+      // 303, and 301/302 after a POST, become a GET without a body, as in a browser.
+      const toGet = status === 303 || ((status === 301 || status === 302) && req.method() === 'POST');
+      over = { url: next, ...(toGet ? { method: 'GET', postData: '' } : {}) };
+      url = next;
+    }
+    return route.abort('failed');
   }
 
   async serve(route, u, req, onBlock) {
