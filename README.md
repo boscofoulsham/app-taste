@@ -4,6 +4,8 @@ An agent skill that makes coding agents build app screens (dashboards, settings 
 
 Works in Claude Code, Codex, Cursor and opencode through the open [Agent Skills](https://agentskills.io/specification) format.
 
+**Want to try it?** Follow the [Quick start](#quick-start-about-5-minutes).
+
 ## The problem
 
 Ask an agent for a settings page and you get the same screen as everyone else: a purple gradient header, three identical cards with emoji icons, centred text, pale grey copy you can barely read, and only the happy state. People notice. See [Scoring Show HN submissions for AI design patterns](https://news.ycombinator.com/item?id=47864393) and [The AI Aesthetic](https://news.ycombinator.com/item?id=49117099).
@@ -60,6 +62,104 @@ No problems found by the measurable checks.
 Then open the screenshots: these checks cannot judge hierarchy, copy or whether the screen makes sense.
 ```
 
+## Quick start (about 5 minutes)
+
+You need: [Node.js 22 or newer](https://nodejs.org/) and [git](https://git-scm.com/downloads). No API key and no account. app-taste runs on your machine and makes no network calls of its own.
+
+### 1. Get the code
+
+```sh
+git clone https://github.com/boscofoulsham/app-taste.git
+cd app-taste
+```
+
+### 2. Install
+
+```sh
+npm install
+```
+
+This installs one package, `playwright-core`. It does not download a browser.
+
+### 3. Get a browser for it to use
+
+If you have Google Chrome or Microsoft Edge, skip this step: app-taste finds it. Otherwise:
+
+```sh
+npx playwright-core install chromium
+```
+
+This is a one-off download of about 125 MB.
+
+### 4. Try it on a bad page
+
+```sh
+node cli/app-taste.js check examples/admin-table/before.html
+```
+
+This opens the page in a headless browser at three widths, takes screenshots and prints what it measured. It takes a few seconds. You should see something like this (shortened):
+
+```
+app-taste check examples/admin-table/before.html
+checked: 1 state (default) at 375, 768, 1280px
+screenshots: .app-taste/examples-admin-table-before/
+result: 23 fail, 32 warn
+
+FAIL contrast: "Manage your amazing team members all in one beautiful place " is #ddd6fe on #2563eb = 3.72:1, needs 4.5:1 [default @375,768,1280]
+     at div.hero > p
+```
+
+The exit code is 1 because there are fails. That is expected.
+
+### 5. Try it on the fixed page
+
+```sh
+node cli/app-taste.js check examples/admin-table/after.html
+```
+
+You should see:
+
+```
+checked: 6 states (default, empty, loading, error, one, many) at 375, 768, 1280px
+result: 0 fail, 0 warn
+
+No problems found by the measurable checks.
+```
+
+Open `.app-taste/examples-admin-table-before/default-1280.png` and `.app-taste/examples-admin-table-after/default-1280.png` side by side. The folder also holds `report.md` and `report.json`.
+
+### 6. Use it with your agent
+
+Add the skill to Claude Code:
+
+```
+/plugin marketplace add boscofoulsham/app-taste
+/plugin install app-taste@app-taste
+```
+
+Then ask for a screen, for example "build a billing settings page". The skill triggers on app screens. If it doesn't, say "use app-taste". The agent builds the page, runs the check and fixes what it finds. Other agents and manual install: see [Install and options](#install-and-options).
+
+To check your own page by hand:
+
+```sh
+node cli/app-taste.js check path/to/screen.html
+node cli/app-taste.js check http://localhost:3000/settings/billing
+```
+
+### If something goes wrong
+
+| What you see | Fix |
+| --- | --- |
+| `No Chromium found.` | Run `npx playwright-core install chromium`, or install Google Chrome, or set `APP_TASTE_CHROMIUM=/path/to/chrome`. |
+| `command not found: node`, or `node -v` shows less than 22 | Install [Node.js 22 or newer](https://nodejs.org/). |
+| `app-taste: not found: ...` | The path is wrong. Run the command from the `app-taste` folder, or give the full path to your HTML file. |
+| `Cannot find package 'playwright-core'` | Run `npm install` inside the `app-taste` folder. |
+| The page looks unstyled in the screenshot | It loads CSS or fonts from another host. Allow it, for example `--allow-host cdn.tailwindcss.com`. The `blocked` warning names the hosts. |
+| Exit code 1 and lots of FAIL lines | The checker is working. Fix the FAIL lines and run it again. |
+| Exit code 2 | app-taste could not run or could not check everything. The report says what was missed. |
+
+Nothing here is written outside `.app-taste/`. Delete that folder to clean up.
+
 ## Examples
 
 Three screens, each as a "before" with the usual tells and an "after" built with the skill. Every number below is the checker's own output (`bash scripts/examples.sh` regenerates them).
@@ -78,9 +178,9 @@ Phone width and states, from the same runs:
 
 The checker found real problems in the "after" pages while they were being written: invoice IDs squeezed into a 61px column on a phone, a visually hidden table header that escaped its scroll box and made the page scroll sideways, a submit button that broke when its label got longer, and error-summary links too close together. All four were fixed before the numbers above were taken.
 
-## Quickstart
+## Install and options
 
-**1. Add the skill to your agent** (any one of these):
+Ways to add the skill to an agent (any one of these):
 
 ```sh
 npx skills add boscofoulsham/app-taste            # Claude Code, Codex, Cursor, opencode and others
@@ -91,29 +191,17 @@ npx skills add boscofoulsham/app-taste            # Claude Code, Codex, Cursor, 
 /plugin install app-taste@app-taste
 ```
 
-Or copy `skills/app-taste` into `~/.claude/skills/` (Claude Code) or `~/.agents/skills/` (Codex). `npx app-taste skill-path` prints where the bundled copy is.
+Or copy `skills/app-taste` into `~/.claude/skills/` (Claude Code) or `~/.agents/skills/` (Codex). `node cli/app-taste.js skill-path` prints where the bundled copy is.
 
-**2. Ask for a screen as usual**, for example "build the billing settings page". The skill triggers on app screens; name it ("use app-taste") if it doesn't.
+The checker is also on npm, so `npx app-taste check path/to/screen.html` works without a clone.
 
-**3. The agent runs the check itself.** To run it by hand:
-
-```sh
-npx app-taste check path/to/screen.html
-npx app-taste check http://localhost:3000/settings/billing --states billing.states.json
-```
-
-It needs Node 22+ and a Chromium. It uses Playwright's Chromium if that is installed (`npx playwright-core install chromium`, once), and otherwise falls back to Google Chrome or Edge if you have one.
-
-**Try it from a clone:**
+Check a running app, with states:
 
 ```sh
-git clone https://github.com/boscofoulsham/app-taste && cd app-taste
-npm install
-node cli/app-taste.js check examples/admin-table/before.html
-node cli/app-taste.js check examples/admin-table/after.html
+node cli/app-taste.js check http://localhost:3000/settings/billing --states billing.states.json
 ```
 
-Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named after the file's path from where you run it (the last command writes `.app-taste/examples-admin-table-after/`). When app-taste creates `.app-taste/` it puts a `.gitignore` inside, so the output stays out of git.
+Screenshots and `report.md` / `report.json` go to `.app-taste/<path>/`, named after the file's path from where you run it. When app-taste creates `.app-taste/` it puts a `.gitignore` inside, so the output stays out of git.
 
 **Options you may need:**
 
