@@ -151,3 +151,113 @@ test('L-AD (r16): a box clipped both ways keeps its own cut text when a child cu
   assert.equal(c.filter((f) => f.where === 'main > div.c' && /is cut off \(/.test(f.message)).length, 1, JSON.stringify(c, null, 1));
   assert.equal(c.filter((f) => f.where === 'main > div.c > div' && /cut off by main > div\.c/.test(f.message)).length, 1, JSON.stringify(c, null, 1));
 });
+
+// ---------------------------------------------------------------- round 8b: L-AE, L-AF, L-AG
+
+/** Fails the test instead of hanging when the run doesn't end. */
+const within = (ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`still running after ${ms}ms`)), ms).unref())]);
+
+test('L-AE: an event stream whose name lookup never answers is reported, and the run doesn\'t hang', T, async () => {
+  const srv = await listen((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(PAGE(`<p>Live</p><script>new EventSource("http://slow.test:${req.socket.localPort}/events")</script>`));
+  });
+  const port = srv.address().port;
+  const r = await within(60000, quick(`http://127.0.0.1:${port}/`, {
+    widths: [375, 1280], allowHosts: [`slow.test:${port}`], resolve: () => new Promise(() => {}),
+  }));
+  const f = r.findings.filter((x) => x.rule === 'fetch-failed');
+  assert.equal(f.length, 1, JSON.stringify(r.findings));
+  assert.equal(f[0].message, `2 request(s) the page made could not be fetched. slow.test:${port}: timed out after 2s (x2). The screen may look different from in a browser.`);
+});
+
+test('L-AE: the wait for event streams has a hard upper bound', { timeout: 20000 }, async () => {
+  const g = new Guard({});
+  g.streams.add(new Promise(() => {})); // a stream that never settles, whatever the reason
+  const t0 = Date.now();
+  await g.streamsSettled(300);
+  assert.ok(Date.now() - t0 < 5000);
+  const t1 = Date.now();
+  await g.streamsSettled();
+  assert.ok(Date.now() - t1 < 10000, 'the default cap');
+});
+
+test('L-AG (s2): an event stream redirected to a server that never answers is reported on its own', T, async () => {
+  const srv = await listen((req, res) => {
+    if (req.url === '/hang') return;
+    if (req.url === '/moved') { res.writeHead(302, { location: '/hang' }); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(PAGE('<p>Live</p><script>new EventSource("/moved")</script>'));
+  });
+  const port = srv.address().port;
+  const r = await quick(`http://127.0.0.1:${port}/`, { widths: [375, 1280] });
+  const f = r.findings.filter((x) => x.rule === 'fetch-failed');
+  assert.equal(f.length, 1, JSON.stringify(r.findings));
+  assert.equal(f[0].message, `2 request(s) the page made could not be fetched. 127.0.0.1:${port}: timed out after 2s (x2). The screen may look different from in a browser.`);
+});
+
+test('L-AF, L-AG (s6, s7): positioned text is cut by the boxes that really clip it, and only those', T, async () => {
+  const pop = (text = 'Popover text that runs past the right edge of the box') => `<span style="position:absolute;left:150px;top:0;white-space:nowrap;background:#fff">${text}</span>`;
+  const card = (cls, style) => `<div class="${cls}" style="width:200px;height:120px;overflow:hidden;border:1px solid #ccc;${style}"><p>Card text that fits</p>${pop()}</div>`;
+  const r = await page(
+    // The section is the containing block and clips; the card between doesn't (the text escapes it).
+    '<section class="outer" style="position:relative;width:300px;overflow:hidden"><div style="width:200px;overflow:hidden;border:1px solid #ccc"><p>Card text that fits</p>' + pop() + '</div></section>' +
+    // Each of these makes the card the containing block, so the card cuts the popover.
+    card('cl', 'contain:paint') +
+    card('cv', 'content-visibility:auto') +
+    card('bf', 'backdrop-filter:blur(1px)') +
+    card('tf', 'transform:translateX(0)') +
+    // A fixed toast inside a positioned card: its containing block is the viewport, not the card.
+    '<div class="fx" style="position:absolute;left:0;top:0;width:200px;height:120px;overflow:hidden"><p>Card text that fits</p><span style="position:fixed;left:150px;top:10px;white-space:nowrap">A fixed toast that runs past the card</span></div>',
+  );
+  const where = clippedOf(r).map((f) => f.where).sort();
+  assert.deepEqual(where, ['main > div.bf', 'main > div.cl', 'main > div.cv', 'main > div.tf', 'main > section.outer'], JSON.stringify(clippedOf(r), null, 1));
+});
+
+test('L-AG (s9): pre-wrap spaces hanging past the edge (at line breaks and at the end) aren\'t the box\'s own cut text', T, async () => {
+  const r = await page(
+    '<div class="c" style="width:200px;overflow:hidden;white-space:pre-wrap;font-family:monospace">ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh         ' +
+    '<div style="white-space:nowrap">a child line too long</div></div>',
+  );
+  const c = clippedOf(r);
+  assert.deepEqual(c.map((f) => f.where), ['main > div.c > div'], JSON.stringify(c, null, 1));
+});
+
+test('L-AE: an event stream\'s 2s covers all of its redirect hops', T, async () => {
+  const srv = await listen((req, res) => {
+    if (req.url === '/b') return; // never answers
+    setTimeout(() => { res.writeHead(302, { location: '/b' }); res.end(); }, 1900);
+  });
+  const url = `http://127.0.0.1:${srv.address().port}/a`;
+  const notes = [];
+  const g = new Guard({ allowHosts: [`127.0.0.1:${srv.address().port}`], blocked: notes });
+  let ended = null;
+  const route = { fulfill: async () => { ended = 'fulfilled'; }, abort: async (why) => { ended = why; } };
+  const req = {
+    resourceType: () => 'eventsource', isNavigationRequest: () => false, url: () => url, method: () => 'GET',
+    allHeaders: async () => ({}), postDataBuffer: () => null, frame: () => null,
+  };
+  const t0 = Date.now();
+  await g.forward(route, req, null);
+  const took = Date.now() - t0;
+  assert.equal(ended, 'failed');
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].error, 'timed out after 2s');
+  assert.ok(took < 3300, `the stream took ${took}ms over two hops`);
+});
+
+test('L-AG: a line cut where the edge falls in a gap between words is still cut', T, async () => {
+  const r = await page('<div class="c" style="width:200px;overflow:hidden;white-space:nowrap"><span style="word-spacing:400px">Alpha Beta</span></div>');
+  assert.deepEqual(clippedOf(r).map((f) => f.where), ['main > div.c'], JSON.stringify(r.findings, null, 1));
+});
+
+test('L-AF: container-type doesn\'t make a card the containing block, so a popover laid over its edge isn\'t cut by it', T, async () => {
+  // Chromium places this popover against the page, not the card, and paints it past the card's
+  // edge (checked against a screenshot when this test was written).
+  const file = join(tmp(), 'ct.html');
+  writeFileSync(file, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>p</title></head>
+<body style="margin:0;font:16px/24px system-ui,sans-serif"><div class="ct" style="container-type:inline-size;width:200px;height:120px;overflow:hidden">
+<p style="margin:0">Card text</p><span style="position:absolute;left:150px;top:10px;white-space:nowrap">Popover text that runs past the card</span></div></body></html>`);
+  const r = await quick(file);
+  assert.deepEqual(clippedOf(r), []);
+});
