@@ -4,7 +4,7 @@ description: Build app screens (dashboards, settings and billing pages, admin ta
 license: MIT
 compatibility: The check step needs Node 22+ and Chromium (npx playwright-core install chromium, or an installed Google Chrome). The design procedure works in any agent.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   repository: "https://github.com/boscofoulsham/app-taste"
 ---
 

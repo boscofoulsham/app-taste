@@ -1,6 +1,6 @@
 {
   "name": "app-taste",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An agent skill that makes coding agents build app screens (dashboards, settings, tables, forms, states) that look designed, plus a Playwright checker that screenshots the result and reports what to fix.",
   "type": "module",
   "bin": {
