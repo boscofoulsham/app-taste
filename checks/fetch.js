@@ -131,9 +131,10 @@ function decoder(encoding) {
  * headers is a plain object; repeated headers are joined (set-cookie with newlines, as
  * Playwright's route.fulfill expects).
  * @param {string} url
- * @param {object} o  { method, headers, body, timeout, localOk, resolve, kindOf }
+ * @param {object} o  { method, headers, body, timeout, localOk, resolve, kindOf, onAnswer }
+ *   onAnswer(status) is called when the response headers arrive, before the body.
  */
-export async function fetchChecked(url, { method = 'GET', headers = {}, body = null, timeout = 30000, localOk = false, resolve, kindOf = localKind } = {}) {
+export async function fetchChecked(url, { method = 'GET', headers = {}, body = null, timeout = 30000, localOk = false, resolve, kindOf = localKind, onAnswer } = {}) {
   const u = new URL(url);
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`can't fetch ${u.protocol} URLs`);
   const addrs = await resolveChecked(u.hostname, { localOk, resolve, kindOf });
@@ -157,6 +158,7 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
     };
     const req = send(u, { method, headers: out, agent, lookup: pinnedLookup(addrs) }, (res) => {
       answered = true;
+      if (onAnswer) { try { onAnswer(res.statusCode); } catch { /* the caller's problem, not the fetch's */ } }
       // A HEAD, 204 or 304 answer has no body to decode, whatever its content-encoding says.
       const empty = method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304;
       const dec = empty ? null : decoder(res.headers['content-encoding']);

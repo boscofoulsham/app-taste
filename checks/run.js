@@ -516,6 +516,9 @@ export async function runCheck(target, opts = {}) {
           errors.push({ state: st.name, width: w, message: String((e && e.message) || e).split('\n')[0].slice(0, 300) });
           if (!browser.isConnected()) break pages;
         } finally {
+          // An event stream that hasn't answered yet is reported when it times out (2s at
+          // most): wait for that, so whether it's reported doesn't depend on the page's speed.
+          await st.guard.streamsSettled().catch(() => {});
           if (context) await context.close().catch(() => {});
         }
       }

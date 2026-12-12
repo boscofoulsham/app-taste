@@ -150,6 +150,7 @@ export class Guard {
     this.resolve = resolve;
     this.kindOf = kindOf;
     this.fetchTimeout = fetchTimeout;
+    this.streams = new Set(); // event-stream fetches still waiting for an answer
     this.ready = new Map(); // final responses of redirected navigations, by URL, used once
     this.follows = new WeakMap(); // page -> the main-frame navigation a redirect started
   }
@@ -286,6 +287,30 @@ export class Guard {
    * already fetched, so the page sees the URL it really ended up at.
    */
   async forward(route, req, onBlock) {
+    if (req.resourceType() !== 'eventsource') return this.forwardOne(route, req, onBlock, null);
+    // An event stream: held in this.streams until the server answers or the fetch ends, so the
+    // run can wait for it (streamsSettled) and a stream that never answered is always reported.
+    let settled;
+    const pending = new Promise((ok) => { settled = ok; });
+    this.streams.add(pending);
+    const done = () => { this.streams.delete(pending); settled(); };
+    try {
+      return await this.forwardOne(route, req, onBlock, (status) => { if (status < 300 || status >= 400) done(); });
+    } finally {
+      done();
+    }
+  }
+
+  /**
+   * Wait until every event stream opened so far has answered or failed: at most
+   * STREAM_TIMEOUT after the last one opened. A width is measured and closed in less time than
+   * that, so without this a stream that never answered would often end unseen.
+   */
+  async streamsSettled() {
+    await Promise.all([...this.streams]);
+  }
+
+  async forwardOne(route, req, onBlock, onAnswer) {
     const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : this.fetchTimeout;
     const nav = req.isNavigationRequest();
     let url = req.url();
@@ -301,7 +326,7 @@ export class Guard {
       let res;
       try {
         res = await fetchChecked(url, {
-          method, headers, body, timeout, localOk: this.localOk(url), resolve: this.resolve, kindOf: this.kindOf,
+          method, headers, body, timeout, localOk: this.localOk(url), resolve: this.resolve, kindOf: this.kindOf, onAnswer,
         });
       } catch (e) {
         if (!(e instanceof LocalAddressError)) {
