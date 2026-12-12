@@ -56,6 +56,8 @@ const TEXT = /^(text\/|application\/(json|javascript|xml)|image\/svg)/;
 // gets a short wait and whatever arrived by then is not passed on (see Limits in the README).
 const FETCH_TIMEOUT = 30000;
 const STREAM_TIMEOUT = 2000;
+// The longest a width waits for event streams that haven't answered (Guard.streamsSettled).
+const STREAM_WAIT_MAX = STREAM_TIMEOUT + 1000;
 const MAX_HOPS = 10;
 
 // Run in every page and frame before the page's own scripts. Belt and braces: browser.js
@@ -306,12 +308,20 @@ export class Guard {
    * STREAM_TIMEOUT after the last one opened. A width is measured and closed in less time than
    * that, so without this a stream that never answered would often end unseen.
    */
-  async streamsSettled() {
-    await Promise.all([...this.streams]);
+  async streamsSettled(max = STREAM_WAIT_MAX) {
+    if (!this.streams.size) return;
+    // Each stream's fetch ends within STREAM_TIMEOUT, name lookup and redirects included
+    // (fetchChecked's deadline). The cap is a backstop, so no run can hang here.
+    let cap;
+    await Promise.race([Promise.all([...this.streams]), new Promise((ok) => { cap = setTimeout(ok, max); })]);
+    clearTimeout(cap);
   }
 
   async forwardOne(route, req, onBlock, onAnswer) {
-    const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : this.fetchTimeout;
+    const stream = req.resourceType() === 'eventsource';
+    const timeout = stream ? STREAM_TIMEOUT : this.fetchTimeout;
+    // An event stream's 2s covers every hop of its redirects, so the run's wait for it is bounded.
+    const deadline = stream ? Date.now() + STREAM_TIMEOUT : undefined;
     const nav = req.isNavigationRequest();
     let url = req.url();
     const ready = nav && this.ready.get(noHash(url));
@@ -326,7 +336,7 @@ export class Guard {
       let res;
       try {
         res = await fetchChecked(url, {
-          method, headers, body, timeout, localOk: this.localOk(url), resolve: this.resolve, kindOf: this.kindOf, onAnswer,
+          method, headers, body, timeout, deadline, localOk: this.localOk(url), resolve: this.resolve, kindOf: this.kindOf, onAnswer,
         });
       } catch (e) {
         if (!(e instanceof LocalAddressError)) {

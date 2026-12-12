@@ -131,13 +131,26 @@ function decoder(encoding) {
  * headers is a plain object; repeated headers are joined (set-cookie with newlines, as
  * Playwright's route.fulfill expects).
  * @param {string} url
- * @param {object} o  { method, headers, body, timeout, localOk, resolve, kindOf, onAnswer }
- *   onAnswer(status) is called when the response headers arrive, before the body.
+ * @param {object} o  { method, headers, body, timeout, deadline, localOk, resolve, kindOf, onAnswer }
+ *   timeout: how long the fetch may take, name lookup included (the error says "timed out
+ *   after <timeout>"). deadline: an earlier end, as a Date.now() time, for a caller that
+ *   shares one budget across redirect hops. onAnswer(status) is called when the response
+ *   headers arrive, before the body.
  */
-export async function fetchChecked(url, { method = 'GET', headers = {}, body = null, timeout = 30000, localOk = false, resolve, kindOf = localKind, onAnswer } = {}) {
+export async function fetchChecked(url, { method = 'GET', headers = {}, body = null, timeout = 30000, deadline, localOk = false, resolve, kindOf = localKind, onAnswer } = {}) {
   const u = new URL(url);
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`can't fetch ${u.protocol} URLs`);
-  const addrs = await resolveChecked(u.hostname, { localOk, resolve, kindOf });
+  const end = Math.min(Date.now() + timeout, deadline ?? Infinity);
+  // timedOut: this timer, not the network, ended it. answered: the server had already sent
+  // its response headers, so it was up and sending (an event stream never stops).
+  const timedOut = (answered) => Object.assign(new Error(`timed out after ${Math.round(timeout / 100) / 10}s`), { timedOut: true, answered });
+  // The name lookup counts against the same time: a resolver that is slow or never answers
+  // can't hold a request (or a run waiting for one) past it.
+  let lookupTimer;
+  const addrs = await Promise.race([
+    resolveChecked(u.hostname, { localOk, resolve, kindOf }),
+    new Promise((_, no) => { lookupTimer = setTimeout(() => no(timedOut(false)), Math.max(0, end - Date.now())); }),
+  ]).finally(() => clearTimeout(lookupTimer));
   const allowedAddress = new Set(addrs.map((a) => sameAddressKey(a.address)));
   const out = {};
   for (const [k, v] of Object.entries(headers)) if (!DROP_REQUEST.has(k.toLowerCase()) && !k.startsWith(':')) out[k] = v;
@@ -195,13 +208,11 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       });
     });
     req.on('error', (e) => finish(e));
-    // timedOut: this timer, not the network, ended it. answered: the server had already sent
-    // its response headers, so it was up and sending (an event stream never stops).
     const timer = setTimeout(() => {
-      const e = Object.assign(new Error(`timed out after ${Math.round(timeout / 100) / 10}s`), { timedOut: true, answered });
+      const e = timedOut(answered);
       req.destroy(e);
       finish(e);
-    }, timeout);
+    }, Math.max(0, end - Date.now()));
     if (body && body.length) req.end(body); else req.end();
   });
 }
