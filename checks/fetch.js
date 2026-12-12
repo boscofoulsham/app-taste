@@ -48,9 +48,14 @@ export function describeFetchError(e) {
   if (has('ETIMEDOUT')) return 'connecting timed out';
   if (has('ECONNRESET')) return 'the server closed the connection';
   if (has('EHOSTUNREACH') || has('ENETUNREACH')) return "the address can't be reached from this machine";
+  const msg = String((e && e.message) || '').split('\n')[0].slice(0, 200);
+  // https:// to a server that speaks plain HTTP (a dev server, most often): OpenSSL reads the
+  // HTTP answer as a TLS record and says "wrong version number".
+  if (has('ERR_SSL_WRONG_VERSION_NUMBER') || (has('EPROTO') && /wrong version number/i.test(msg))) {
+    return "TLS error: the server isn't speaking HTTPS (try http://)";
+  }
   const tls = codes.find((c) => TLS_CODES.test(c));
   if (tls) return `TLS error (${tls})`;
-  const msg = String((e && e.message) || '').split('\n')[0].slice(0, 200);
   return msg || codes[0] || 'unknown error';
 }
 
@@ -142,6 +147,7 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
   const agent = secure ? new HttpsAgent({ keepAlive: false }) : new HttpAgent({ keepAlive: false });
   return new Promise((ok, fail) => {
     let done = false;
+    let answered = false; // the response headers have arrived
     const finish = (err, val) => {
       if (done) return;
       done = true;
@@ -150,6 +156,7 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       if (err) fail(err); else ok(val);
     };
     const req = send(u, { method, headers: out, agent, lookup: pinnedLookup(addrs) }, (res) => {
+      answered = true;
       // A HEAD, 204 or 304 answer has no body to decode, whatever its content-encoding says.
       const empty = method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304;
       const dec = empty ? null : decoder(res.headers['content-encoding']);
@@ -186,7 +193,13 @@ export async function fetchChecked(url, { method = 'GET', headers = {}, body = n
       });
     });
     req.on('error', (e) => finish(e));
-    const timer = setTimeout(() => { const e = Object.assign(new Error(`timed out after ${Math.round(timeout / 100) / 10}s`), { timedOut: true }); req.destroy(e); finish(e); }, timeout);
+    // timedOut: this timer, not the network, ended it. answered: the server had already sent
+    // its response headers, so it was up and sending (an event stream never stops).
+    const timer = setTimeout(() => {
+      const e = Object.assign(new Error(`timed out after ${Math.round(timeout / 100) / 10}s`), { timedOut: true, answered });
+      req.destroy(e);
+      finish(e);
+    }, timeout);
     if (body && body.length) req.end(body); else req.end();
   });
 }

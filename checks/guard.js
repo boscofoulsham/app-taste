@@ -129,8 +129,9 @@ export class Guard {
    * @param {object[]} [o.blocked]  list to record refusals in (shared between guards)
    * @param {Function} [o.resolve]  hostname -> Promise<[{address, family}]> (tests: a stub resolver)
    * @param {Function} [o.kindOf]  address -> local kind or null (tests only)
+   * @param {number} [o.fetchTimeout]  ms an allowed request may take, event streams aside (tests only)
    */
-  constructor({ allowHosts = [], typed = [], blocked = [], resolve, kindOf = localKind } = {}) {
+  constructor({ allowHosts = [], typed = [], blocked = [], resolve, kindOf = localKind, fetchTimeout = FETCH_TIMEOUT } = {}) {
     this.origin = `http://${FILE_HOST}`;
     this.roots = []; // real folders served at this.origin
     this.origins = new Set(); // http(s) origins that may be loaded (the target's, trusted states')
@@ -148,6 +149,7 @@ export class Guard {
     this.blocked = blocked; // { url, host, kind, why }
     this.resolve = resolve;
     this.kindOf = kindOf;
+    this.fetchTimeout = fetchTimeout;
     this.ready = new Map(); // final responses of redirected navigations, by URL, used once
     this.follows = new WeakMap(); // page -> the main-frame navigation a redirect started
   }
@@ -284,7 +286,7 @@ export class Guard {
    * already fetched, so the page sees the URL it really ended up at.
    */
   async forward(route, req, onBlock) {
-    const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : FETCH_TIMEOUT;
+    const timeout = req.resourceType() === 'eventsource' ? STREAM_TIMEOUT : this.fetchTimeout;
     const nav = req.isNavigationRequest();
     let url = req.url();
     const ready = nav && this.ready.get(noHash(url));
@@ -304,16 +306,17 @@ export class Guard {
       } catch (e) {
         if (!(e instanceof LocalAddressError)) {
           // An event stream is cut after STREAM_TIMEOUT on purpose (Limits in the README), so its
-          // timeout is not a failure. Noting it would also make the report depend on whether the
-          // page took longer than that to settle.
-          if (e && e.timedOut && req.resourceType() === 'eventsource') return route.abort('aborted');
+          // timeout is not a failure once the server has answered. Noting it would also make the
+          // report depend on whether the page took longer than that to settle. A stream that sent
+          // nothing at all by then (it accepted and hung, or never connected) is reported.
+          if (e && e.timedOut && e.answered && req.resourceType() === 'eventsource') return route.abort('aborted');
           // Not a refusal: the host was allowed but couldn't be fetched (nothing listening, a
           // name that doesn't resolve, TLS, a timeout). The reason is kept for the report.
           this.note(onBlock, { url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'fetch failed', error: describeFetchError(e) });
           return route.abort('failed');
         }
         this.note(onBlock, {
-          url, host: hostOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'local address', address: e.address, addressKind: e.kind,
+          url, host: hostPortOf(url), kind: kindOf(req), mainFrame: isMainFrame(req), why: 'local address', address: e.address, addressKind: e.kind,
         });
         return route.abort('blockedbyclient');
       }
@@ -417,6 +420,18 @@ const noHash = (url) => url.split('#')[0];
 
 function hostOf(url) {
   try { return new URL(url).host; } catch { return '?'; }
+}
+
+/**
+ * host:port, with the scheme's default port written out. A local address is refused by host
+ * and port, so the port is shown even when the URL leaves it out: "localhost:80", not
+ * "localhost", when the user typed localhost:3000.
+ */
+function hostPortOf(url) {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}:${u.port || defaultPort(u.protocol)}`;
+  } catch { return '?'; }
 }
 
 function kindOf(req) {

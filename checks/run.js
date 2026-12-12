@@ -280,6 +280,7 @@ async function gotoFollowing(page, guard, url, timeout = 30000) {
  *         anyStateUrl, allowHosts, root, sample, strict }
  * Tests only: opts.resolve (a stub DNS resolver) and opts.kindOf (which addresses count as
  * local); see guard.js and fetch.js. opts.loadTimeout: how long a page load may take (30s).
+ * opts.fetchTimeout: how long one request the page makes may take (30s).
  * When screenshots are on, the output folder stays locked until result.out.release() (the
  * CLI calls it after writing the report) or the process exits.
  */
@@ -311,7 +312,7 @@ export async function runCheck(target, opts = {}) {
   const refusedAll = [];
   for (const st of states) {
     try {
-      st.guard = new Guard({ allowHosts: opts.allowHosts || [], typed: [resolved.url], blocked: refusedAll, resolve: opts.resolve, kindOf: opts.kindOf });
+      st.guard = new Guard({ allowHosts: opts.allowHosts || [], typed: [resolved.url], blocked: refusedAll, resolve: opts.resolve, kindOf: opts.kindOf, fetchTimeout: opts.fetchTimeout });
     } catch (e) {
       throw new UsageError(e.message);
     }
