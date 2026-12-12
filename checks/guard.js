@@ -34,7 +34,7 @@
 // Secure contexts: https://w3c.github.io/webappsec-secure-contexts/#localhost
 
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, join, relative, resolve, isAbsolute } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchChecked, LocalAddressError, describeFetchError } from './fetch.js';
 import { isLocalLiteral, localKind } from './address.js';
@@ -76,7 +76,25 @@ export function inside(root, p) {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+/**
+ * The real path of p, following links. For a path that doesn't exist yet (a state page still
+ * to be written), the nearest folder above it that does exist is resolved and the rest added
+ * on: on macOS /var is a link to /private/var, so both sides must be resolved the same way,
+ * and a link inside the folder that points out of it is still seen.
+ */
+export function realpathNearest(p) {
+  const rest = [];
+  let cur = resolve(p);
+  for (;;) {
+    try { return join(realpathSync(cur), ...rest); } catch { /* not there (yet): go up */ }
+    const up = dirname(cur);
+    if (up === cur) return resolve(p);
+    rest.unshift(basename(cur));
+    cur = up;
+  }
+}
+
+const real = realpathNearest;
 
 /** Content-Type for a served file. Text gets utf-8 unless an HTML file names its own charset. */
 function typeFor(path, body) {

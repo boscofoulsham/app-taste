@@ -14,7 +14,7 @@ import {
 import { launchBrowser, isNetworkOff } from './browser.js';
 import { prepareOutDir as prepare, OutDirError, MANIFEST, lockOutDir } from './outdir.js';
 import { focusPixels } from './png.js';
-import { Guard, blockedSummary, failedSummary, CONTEXT_OPTIONS } from './guard.js';
+import { Guard, blockedSummary, failedSummary, CONTEXT_OPTIONS, realpathNearest } from './guard.js';
 
 export class UsageError extends Error {}
 export { OutDirError };
@@ -109,10 +109,8 @@ export function stateUrlAllowed(url, baseUrl, rootDir = null) {
   if (b.protocol === 'file:') {
     if (u.protocol !== 'file:' || (u.host && u.host !== b.host)) return false;
     const folder = rootDir || dirname(fileURLToPath(b));
-    let p = fileURLToPath(u);
-    let root = folder;
-    try { root = realpathSync(folder); } catch { /* keep */ }
-    try { p = realpathSync(p); } catch { /* a page that doesn't exist yet fails to load later */ }
+    const root = realpathNearest(folder);
+    const p = realpathNearest(fileURLToPath(u));
     const rel = relative(root, p);
     return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
   }
