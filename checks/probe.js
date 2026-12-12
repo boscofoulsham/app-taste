@@ -336,11 +336,28 @@ export function probe(options) {
   }
 
   /**
+   * Is a text's line rect cut sideways by a box whose inside runs from `left` to `right`? It
+   * is when it crosses either edge (right-to-left text overflows, and is cut, at the left).
+   * With `past`, for text in the box's own line boxes, text wholly beyond the edge its line
+   * runs towards (the right, or the left in a right-to-left box) counts too: it was pushed out
+   * of sight along the line.
+   */
+  function cutSideways(q, left, right, past, rtl) {
+    if (q.width < 1 || q.height < 1) return false;
+    if (q.left < right - 1 && q.right > right + 1) return true;
+    if (q.left < left - 1 && q.right > left + 1) return true;
+    return past && (rtl ? q.right <= left + 1 : q.left >= right - 1);
+  }
+
+  /**
    * Text cut off by a clipping box it is nested in, whatever sits between them (inline
    * links, a flex row with an avatar, a block wrapper): <td style="overflow:hidden"><div
    * style="display:flex"><img><a>Long name</a></div></td>. Range rects are laid out but not
    * clipped, so a line that starts inside the box and runs past its edge is visibly cut. Text
    * entirely outside the box (the next slide of a carousel) is hidden on purpose, not cut.
+   * The box's own text (direct, or in inline elements, so in its own line boxes) is counted
+   * here too: the box gets here only when most of its text is in children, and checkOverflow
+   * doesn't judge it then. ownCut says whether that own text is cut (see ownCutX).
    */
   function clipBoxFor(el, s) {
     const c = clipsOf(s);
@@ -351,19 +368,22 @@ export function probe(options) {
     const right = left + el.clientWidth;
     const bottom = top + el.clientHeight;
     const clamp = s.webkitLineClamp && s.webkitLineClamp !== 'none';
+    const rtl = s.direction === 'rtl';
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let cutX = false;
     let cutY = false;
+    let ownCut = false;
     let inlineOnly = true;
+    let minLeft = left;
     let maxRight = right;
     let maxBottom = bottom;
     let seen = 0;
     let movingCut = 0;
     let stillCut = 0;
     const range = document.createRange();
-    for (let n = walker.nextNode(); n && seen < 200 && !(cutX && cutY); n = walker.nextNode()) {
+    for (let n = walker.nextNode(); n && seen < 200 && !(cutX && cutY && ownCut); n = walker.nextNode()) {
       const p = n.parentElement;
-      if (p === el || !n.nodeValue.trim() || !visSet.has(p)) continue;
+      if (!n.nodeValue.trim() || !visSet.has(p)) continue;
       // A nearer clipping box between the text and this one owns that text.
       let between = false;
       let inl = true;
@@ -381,11 +401,14 @@ export function probe(options) {
       for (const q of range.getClientRects()) {
         if (q.width < 1 || q.height < 1) continue;
         const vertIn = q.bottom > top + 1 && q.top < bottom - 1;
-        if (c.x && vertIn && q.left < right - 1 && q.right > right + 1) {
+        if (c.x && vertIn && cutSideways(q, left, right, false, rtl)) {
           cutX = true;
           if (mov) movingCut++; else stillCut++;
-          if (!inl) inlineOnly = false;
+          if (inl) ownCut = true; else inlineOnly = false;
+          minLeft = Math.min(minLeft, q.left);
           maxRight = Math.max(maxRight, q.right);
+        } else if (c.x && vertIn && inl && cutSideways(q, left, right, true, rtl)) {
+          ownCut = true;
         }
         if (c.y && !clamp && q.left < right - 1 && q.right > left + 1 && q.top < bottom - 1 && q.bottom > bottom + 1) {
           cutY = true;
@@ -399,25 +422,29 @@ export function probe(options) {
     // text-overflow: ellipsis only draws an ellipsis for text in the box's own line boxes.
     const o = overflowOf(el, s);
     o.textOverflow = cutX && inlineOnly ? s.textOverflow : 'clip';
-    o.sw = cutX ? Math.max(o.sw, Math.ceil(maxRight - left), o.cw + 2) : Math.min(o.sw, o.cw);
+    o.sw = cutX ? Math.max(o.sw, Math.ceil(maxRight - minLeft), o.cw + 2) : Math.min(o.sw, o.cw);
     o.sh = cutY ? Math.max(o.sh, Math.ceil(maxBottom - top), o.ch + 2) : Math.min(o.sh, o.ch);
     return {
       sel: sel(el), tag: el.tagName.toLowerCase(), text: txt.slice(0, 60), chars: 0, display: s.display,
       textShare: 1, hasTitle: hasTitleFor(el), fontSize: parseFloat(s.fontSize),
       box: { w: Math.round(r.width), h: Math.round(r.height) }, overflow: o,
       moving: movingCut > 0 && !stillCut && !cutY,
+      ownCut,
     };
   }
 
   /**
    * For a box that clips sideways: is text in its own line boxes (its direct text, and inline
-   * elements in it) cut at its right edge? A block child's text is not counted: that child
-   * reports it, naming this box. null when the box doesn't clip or nothing overflows.
+   * elements in it) cut at one of its edges, or pushed wholly past the edge its line runs
+   * towards? A block child's text is not counted: that child reports it, naming this box.
+   * null when the box doesn't clip or nothing overflows.
    */
   function ownCutX(el, s) {
     if (!clipsOf(s).x || el.scrollWidth <= el.clientWidth + 1) return null;
     const r = el.getBoundingClientRect();
-    const right = r.left + el.clientLeft + el.clientWidth;
+    const left = r.left + el.clientLeft;
+    const right = left + el.clientWidth;
+    const rtl = s.direction === 'rtl';
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     let cut = false;
@@ -432,7 +459,7 @@ export function probe(options) {
       seen++;
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
-        if (q.width >= 1 && q.height >= 1 && q.left < right - 1 && q.right > right + 1) { cut = true; break; }
+        if (cutSideways(q, left, right, true, rtl)) { cut = true; break; }
       }
     }
     range.detach();
