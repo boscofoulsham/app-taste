@@ -365,6 +365,33 @@ export function probe(options) {
   }
 
   /**
+   * The line rects of a text node's visible characters. White space can hang past a box's
+   * edge where a pre-wrap line breaks, without anything showing there; so when a rect pokes
+   * out sideways (outside(q)) and the text has white space inside it, its words are measured
+   * one by one and each line's rect is rebuilt from the words on it.
+   */
+  function inkRects(range, n, outside) {
+    if (!selectInk(range, n)) return [];
+    const rects = [...range.getClientRects()];
+    const v = n.nodeValue;
+    if (!/\S\s+\S/.test(v) || !rects.some(outside)) return rects;
+    const lines = [];
+    const re = /\S+/g;
+    for (let m = re.exec(v), k = 0; m; m = re.exec(v), k++) {
+      if (k >= 2000) return rects;
+      range.setStart(n, m.index);
+      range.setEnd(n, m.index + m[0].length);
+      for (const w of range.getClientRects()) {
+        if (w.width < 1 || w.height < 1) continue;
+        const line = lines.find((l) => Math.abs(l.top - w.top) < 1 && Math.abs(l.bottom - w.bottom) < 1);
+        if (line) { line.left = Math.min(line.left, w.left); line.right = Math.max(line.right, w.right); }
+        else lines.push({ left: w.left, right: w.right, top: w.top, bottom: w.bottom });
+      }
+    }
+    return lines.map((l) => ({ ...l, width: l.right - l.left, height: l.bottom - l.top }));
+  }
+
+  /**
    * Does a box's overflow clip leave this absolutely or fixed positioned element alone? It
    * does when the element's containing block is outside the box: CSS clips a positioned
    * element only by the overflow of boxes between it and its containing block. (A tooltip
@@ -374,8 +401,15 @@ export function probe(options) {
     const fixed = as.position === 'fixed';
     for (let b = a.parentElement; b; b = b.parentElement) {
       const bs = cs(b);
+      // What makes a containing block for absolute (and, but for position, fixed) elements.
+      // content-visibility: auto applies containment that getComputedStyle's contain doesn't
+      // show. container-type doesn't (it no longer applies layout containment, and Chromium
+      // positions and paints such a popover outside the box).
+      // https://drafts.csswg.org/css-position-3/#def-cb
       const contains = (!fixed && bs.position !== 'static') || bs.transform !== 'none' || bs.filter !== 'none' ||
-        bs.perspective !== 'none' || /paint|layout|strict|content/.test(bs.contain) || /transform|perspective|filter/.test(bs.willChange);
+        (bs.backdropFilter && bs.backdropFilter !== 'none') || bs.perspective !== 'none' ||
+        /paint|layout|strict|content/.test(bs.contain) || /transform|perspective|filter/.test(bs.willChange) ||
+        bs.contentVisibility === 'auto';
       if (contains) return !box.contains(b);
       if (b === box) break;
     }
@@ -422,23 +456,26 @@ export function probe(options) {
       // A nearer clipping box between the text and this one owns that text.
       // inl: the text is in the box's own line boxes, perhaps inside inline-blocks.
       // flow: it is in them as plain inline text, not inside an inline-block (a slide).
+      // A clipping box only clips text it doesn't let escape (escapesClip): positioned
+      // elements between the text and a box are kept to ask that.
       let between = false;
       let inl = true;
       let flow = true;
       let mov = false;
+      const positioned = [];
+      const escapes = (box) => positioned.some(([a, as]) => escapesClip(a, as, box));
       for (let a = p; a && a !== el; a = a.parentElement) {
         const as = cs(a);
         const ac = clipsOf(as);
-        if ((ac.x || ac.y) && !/^inline/.test(as.display)) { between = true; break; }
-        if ((as.position === 'absolute' || as.position === 'fixed') && escapesClip(a, as, el)) { between = true; break; }
+        if ((ac.x || ac.y) && !/^inline/.test(as.display) && !escapes(a)) { between = true; break; }
+        if (as.position === 'absolute' || as.position === 'fixed') positioned.push([a, as]);
         if (!/^inline/.test(as.display)) inl = false;
         if (as.display !== 'inline') flow = false;
         if (moving && moving.has(a)) mov = true;
       }
-      if (between) continue;
+      if (between || escapes(el)) continue;
       seen++;
-      if (!selectInk(range, n)) continue;
-      for (const q of range.getClientRects()) {
+      for (const q of inkRects(range, n, (q) => q.right > right + 1 || q.left < left - 1)) {
         if (q.width < 1 || q.height < 1) continue;
         const vertIn = q.bottom > top + 1 && q.top < bottom - 1;
         if (c.x && vertIn && cutSideways(q, left, right, false, rtl)) {
@@ -500,8 +537,7 @@ export function probe(options) {
       }
       if (!own) continue;
       seen++;
-      if (!selectInk(range, n)) continue;
-      for (const q of range.getClientRects()) {
+      for (const q of inkRects(range, n, (q) => q.right > right + 1 || q.left < left - 1)) {
         if (cutSideways(q, left, right, flow, rtl)) { cut = true; break; }
       }
     }
