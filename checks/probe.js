@@ -350,11 +350,46 @@ export function probe(options) {
   }
 
   /**
+   * Point a range at a text node's visible characters: without leading and trailing white
+   * space, which can hang past the edge of a pre-wrap box without anything showing there.
+   * false when the node is only white space.
+   */
+  function selectInk(range, n) {
+    const v = n.nodeValue;
+    const start = v.search(/\S/);
+    if (start < 0) return false;
+    const end = v.length - (v.length - v.trimEnd().length);
+    range.setStart(n, start);
+    range.setEnd(n, end);
+    return true;
+  }
+
+  /**
+   * Does a box's overflow clip leave this absolutely or fixed positioned element alone? It
+   * does when the element's containing block is outside the box: CSS clips a positioned
+   * element only by the overflow of boxes between it and its containing block. (A tooltip
+   * whose containing block is the page, poking out of an overflow:hidden card, is not cut.)
+   */
+  function escapesClip(a, as, box) {
+    const fixed = as.position === 'fixed';
+    for (let b = a.parentElement; b; b = b.parentElement) {
+      const bs = cs(b);
+      const contains = (!fixed && bs.position !== 'static') || bs.transform !== 'none' || bs.filter !== 'none' ||
+        bs.perspective !== 'none' || /paint|layout|strict|content/.test(bs.contain) || /transform|perspective|filter/.test(bs.willChange);
+      if (contains) return !box.contains(b);
+      if (b === box) break;
+    }
+    // No containing block up to the box: it is further out (or the viewport).
+    return true;
+  }
+
+  /**
    * Text cut off by a clipping box it is nested in, whatever sits between them (inline
    * links, a flex row with an avatar, a block wrapper): <td style="overflow:hidden"><div
    * style="display:flex"><img><a>Long name</a></div></td>. Range rects are laid out but not
    * clipped, so a line that starts inside the box and runs past its edge is visibly cut. Text
    * entirely outside the box (the next slide of a carousel) is hidden on purpose, not cut.
+   * Text in a positioned element the box doesn't clip (escapesClip) is skipped.
    * The box's own text (direct, or in inline elements, so in its own line boxes) is counted
    * here too: the box gets here only when most of its text is in children, and checkOverflow
    * doesn't judge it then. ownCut says whether that own text is cut (see ownCutX).
@@ -385,19 +420,24 @@ export function probe(options) {
       const p = n.parentElement;
       if (!n.nodeValue.trim() || !visSet.has(p)) continue;
       // A nearer clipping box between the text and this one owns that text.
+      // inl: the text is in the box's own line boxes, perhaps inside inline-blocks.
+      // flow: it is in them as plain inline text, not inside an inline-block (a slide).
       let between = false;
       let inl = true;
+      let flow = true;
       let mov = false;
       for (let a = p; a && a !== el; a = a.parentElement) {
         const as = cs(a);
         const ac = clipsOf(as);
         if ((ac.x || ac.y) && !/^inline/.test(as.display)) { between = true; break; }
+        if ((as.position === 'absolute' || as.position === 'fixed') && escapesClip(a, as, el)) { between = true; break; }
         if (!/^inline/.test(as.display)) inl = false;
+        if (as.display !== 'inline') flow = false;
         if (moving && moving.has(a)) mov = true;
       }
       if (between) continue;
       seen++;
-      range.selectNodeContents(n);
+      if (!selectInk(range, n)) continue;
       for (const q of range.getClientRects()) {
         if (q.width < 1 || q.height < 1) continue;
         const vertIn = q.bottom > top + 1 && q.top < bottom - 1;
@@ -407,7 +447,7 @@ export function probe(options) {
           if (inl) ownCut = true; else inlineOnly = false;
           minLeft = Math.min(minLeft, q.left);
           maxRight = Math.max(maxRight, q.right);
-        } else if (c.x && vertIn && inl && cutSideways(q, left, right, true, rtl)) {
+        } else if (c.x && vertIn && flow && cutSideways(q, left, right, true, rtl)) {
           ownCut = true;
         }
         if (c.y && !clamp && q.left < right - 1 && q.right > left + 1 && q.top < bottom - 1 && q.bottom > bottom + 1) {
@@ -435,8 +475,8 @@ export function probe(options) {
 
   /**
    * For a box that clips sideways: is text in its own line boxes (its direct text, and inline
-   * elements in it) cut at one of its edges, or pushed wholly past the edge its line runs
-   * towards? A block child's text is not counted: that child reports it, naming this box.
+   * elements in it) cut at one of its edges, or (plain inline text only, not an inline-block
+   * such as a carousel slide) pushed wholly past the edge its line runs towards? A block child's text is not counted: that child reports it, naming this box.
    * null when the box doesn't clip or nothing overflows.
    */
   function ownCutX(el, s) {
@@ -452,14 +492,17 @@ export function probe(options) {
     for (let n = walker.nextNode(); n && seen < 200 && !cut; n = walker.nextNode()) {
       if (!n.nodeValue.trim()) continue;
       let own = true;
+      let flow = true;
       for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
-        if (!/^inline/.test(cs(a).display)) { own = false; break; }
+        const d = cs(a).display;
+        if (!/^inline/.test(d)) { own = false; break; }
+        if (d !== 'inline') flow = false;
       }
       if (!own) continue;
       seen++;
-      range.selectNodeContents(n);
+      if (!selectInk(range, n)) continue;
       for (const q of range.getClientRects()) {
-        if (cutSideways(q, left, right, true, rtl)) { cut = true; break; }
+        if (cutSideways(q, left, right, flow, rtl)) { cut = true; break; }
       }
     }
     range.detach();
